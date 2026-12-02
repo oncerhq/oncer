@@ -117,6 +117,6 @@ async def test_refuses_a_database_newer_than_the_code(
 
 async def test_open_enables_wal_and_foreign_keys(store: SqliteStore) -> None:
     cursor = await store._connection.execute("PRAGMA journal_mode")
-    assert await cursor.fetchone() == ("wal",)
+    assert tuple(await cursor.fetchone() or ()) == ("wal",)
     cursor = await store._connection.execute("PRAGMA foreign_keys")
-    assert await cursor.fetchone() == (1,)
+    assert tuple(await cursor.fetchone() or ()) == (1,)
