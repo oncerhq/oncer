@@ -1,0 +1,27 @@
+import sqlite3
+from collections.abc import AsyncIterator, Iterator
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from oncer.store import SqliteStore
+
+
+@pytest.fixture
+def db_path(tmp_path: Path) -> Path:
+    return tmp_path / "oncer.db"
+
+
+@pytest.fixture
+async def store(db_path: Path) -> AsyncIterator[SqliteStore]:
+    opened = await SqliteStore.open(db_path)
+    yield opened
+    await opened.close()
+
+
+@pytest.fixture
+def inspector(store: SqliteStore, db_path: Path) -> Iterator[sqlite3.Connection]:
+    """A separate plain connection to the store's file, to check what was written."""
+    with closing(sqlite3.connect(db_path, isolation_level=None)) as connection:
+        yield connection
