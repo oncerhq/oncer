@@ -48,8 +48,8 @@ Keep this list up to date when adding scripts.
 - `UNKNOWN` is never treated as failure. Only a probe or an explicit human resolution moves an action out of it.
 - No blind retries. Retry only after a probe returns `not_found`.
 - Persist the ledger row before every external call.
-- Shadow mode must never change the caller's result or call count.
-- Redact secrets and declared sensitive fields before anything is stored, logged or returned.
+- Shadow mode must never change what the wrapped function receives, the caller's result, or the call count.
+- Redact secrets and declared sensitive fields before anything is stored, logged or serialised.
 - The agent never receives a bare "success" for an unverified action.
 
 ## Testing
