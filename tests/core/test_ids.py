@@ -32,7 +32,9 @@ GOLDEN = [
     ),
 ]
 
-key_values = st.one_of(st.text(), st.integers(), st.booleans())
+# Empty and whitespace-only strings are invalid keys, so they are not generated here.
+non_blank_text = st.text().filter(lambda text: text.strip() != "")
+key_values = st.one_of(non_blank_text, st.integers(), st.booleans())
 key_dicts = st.dictionaries(st.text(min_size=1), key_values, min_size=1, max_size=6)
 
 
@@ -153,3 +155,19 @@ def test_time_bucket_rejects_naive_datetimes_and_unknown_granularity() -> None:
 def test_payload_hash_rejects_values_that_are_not_json(payload: object) -> None:
     with pytest.raises(TypeError):
         payload_hash(payload)
+
+
+@pytest.mark.parametrize("blank", ["", " ", "   ", "\t", "\n", "\u00a0", " \t\r\n "])
+def test_rejects_empty_and_whitespace_only_values(blank: str) -> None:
+    with pytest.raises(InvalidBusinessKeysError, match="'email' must not be blank"):
+        derive_action_id("t", {"email": blank})
+
+
+def test_blank_value_is_rejected_even_next_to_a_valid_key() -> None:
+    with pytest.raises(InvalidBusinessKeysError, match="'email'"):
+        derive_action_id("t", {"lead_id": 883, "email": ""})
+
+
+def test_values_with_surrounding_spaces_are_kept_as_is() -> None:
+    padded = derive_action_id("t", {"email": " a@example.com "})
+    assert padded != derive_action_id("t", {"email": "a@example.com"})
