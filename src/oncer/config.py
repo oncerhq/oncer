@@ -1,0 +1,115 @@
+"""Global settings: which store, which mode, what the agent is told."""
+
+import asyncio
+import os
+import weakref
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from oncer.core.models import Mode
+from oncer.core.results import AgentMessages
+from oncer.store.base import LedgerStore
+from oncer.store.sqlite import SqliteStore
+
+DEFAULT_STORE_URL = "sqlite:///oncer.db"
+_SQLITE_PREFIX = "sqlite:///"
+
+
+@dataclass
+class _Settings:
+    store: str | LedgerStore | None = None
+    mode: Mode | None = None
+    messages: AgentMessages = field(default_factory=AgentMessages)
+
+
+_settings = _Settings()
+# Stores are bound to the event loop that opened them, so each loop gets its own.
+_opening: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, "asyncio.Task[LedgerStore]"
+] = weakref.WeakKeyDictionary()
+
+
+def configure(
+    *,
+    store: str | LedgerStore | None = None,
+    mode: Mode | str | None = None,
+    agent_messages: AgentMessages | None = None,
+) -> None:
+    """Set the global store, mode and agent messages. Call it before the first action.
+
+    `store` is a URL (`sqlite:///relative.db`, `sqlite:////absolute.db`) or a store
+    instance. Unset values fall back to ONCER_STORE / ONCER_MODE, then defaults.
+    """
+    if isinstance(store, str):
+        parse_sqlite_url(store)
+    _settings.store = store
+    _settings.mode = None if mode is None else Mode(mode)
+    _settings.messages = agent_messages or AgentMessages()
+    _opening.clear()
+
+
+def current_mode() -> Mode:
+    """The configured mode, else ONCER_MODE, else enforce."""
+    if _settings.mode is not None:
+        return _settings.mode
+    from_env = os.environ.get("ONCER_MODE")
+    if from_env:
+        try:
+            return Mode(from_env.strip().lower())
+        except ValueError:
+            raise ValueError(
+                f"ONCER_MODE must be 'enforce' or 'shadow', got {from_env!r}"
+            ) from None
+    return Mode.ENFORCE
+
+
+def current_messages() -> AgentMessages:
+    """The configured agent messages."""
+    return _settings.messages
+
+
+async def current_store() -> LedgerStore:
+    """The configured store for the running event loop, opened on first use."""
+    if _settings.store is not None and not isinstance(_settings.store, str):
+        return _settings.store
+    loop = asyncio.get_running_loop()
+    task = _opening.get(loop)
+    if task is None:
+        task = loop.create_task(_open(_store_url()))
+        _opening[loop] = task
+    try:
+        return await asyncio.shield(task)
+    except Exception:
+        # Don't cache a failed open; the next call tries again.
+        if _opening.get(loop) is task:
+            del _opening[loop]
+        raise
+
+
+async def close_current_store() -> None:
+    """Close the store opened for the running event loop, if any."""
+    task = _opening.pop(asyncio.get_running_loop(), None)
+    if task is not None and task.done() and task.exception() is None:
+        store = task.result()
+        if isinstance(store, SqliteStore):
+            await store.close()
+
+
+def parse_sqlite_url(url: str) -> Path:
+    """Return the database path in a `sqlite:///...` URL, or raise ValueError."""
+    if not url.startswith(_SQLITE_PREFIX) or len(url) == len(_SQLITE_PREFIX):
+        raise ValueError(
+            f"unsupported store URL {url!r}; use sqlite:///relative.db"
+            " or sqlite:////absolute/path.db"
+        )
+    return Path(url[len(_SQLITE_PREFIX) :])
+
+
+def _store_url() -> str:
+    if isinstance(_settings.store, str):
+        return _settings.store
+    return os.environ.get("ONCER_STORE") or DEFAULT_STORE_URL
+
+
+async def _open(url: str) -> LedgerStore:
+    return await SqliteStore.open(parse_sqlite_url(url))
