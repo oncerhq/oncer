@@ -27,8 +27,8 @@ async def record_intent(
 ) -> ActionRow:
     """Write the intent row before any external call; return the new or existing row.
 
-    Raises PayloadConflictError if the action ID is already recorded with a
-    different payload.
+    A FAILED action may take a new payload (nothing happened externally); any other
+    status with a different payload raises PayloadConflictError.
     """
     sensitive_fields = tuple(sensitive_fields)
     action_id = derive_action_id(action_type, keys, bucket)
@@ -44,11 +44,13 @@ async def record_intent(
         mode=mode,
     )
     row = await store.get_or_create(new)
-    if row.payload_hash != expected_hash:
-        raise PayloadConflictError(
-            f"{action_id} is already recorded with a different payload"
-        )
-    return row
+    if row.payload_hash == expected_hash:
+        return row
+    if row.status is Status.FAILED:
+        return await store.replace_payload(action_id, expected_hash, new.payload)
+    raise PayloadConflictError(
+        f"{action_id} is already recorded ({row.status}) with a different payload"
+    )
 
 
 async def apply_trigger(

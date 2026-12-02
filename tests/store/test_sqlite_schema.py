@@ -77,6 +77,7 @@ def test_creates_all_ledger_tables(inspector: sqlite3.Connection) -> None:
         "oncer_events",
         "oncer_leases",
         "oncer_schema_migrations",
+        "oncer_shadow_issues",
     }
 
 
@@ -97,6 +98,14 @@ def test_events_and_leases_tables_have_the_documented_columns(
         "data",
     ]
     assert columns(inspector, "oncer_leases") == ["key", "owner", "expires_at"]
+    assert columns(inspector, "oncer_shadow_issues") == [
+        "id",
+        "at",
+        "action_type",
+        "connector",
+        "issue",
+        "error_type",
+    ]
 
 
 def test_creates_expected_indexes_and_triggers(inspector: sqlite3.Connection) -> None:
@@ -106,6 +115,7 @@ def test_creates_expected_indexes_and_triggers(inspector: sqlite3.Connection) ->
         "oncer_actions_created_at_idx",
         "oncer_events_action_id_idx",
         "oncer_leases_expires_at_idx",
+        "oncer_shadow_issues_at_idx",
     }
     assert schema_names(inspector, "trigger") == {
         "oncer_events_no_update",

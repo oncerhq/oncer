@@ -41,6 +41,7 @@ class EventType(StrEnum):
     HUMAN_RESOLVED = "human_resolved"
     SHADOW_FINDING = "shadow_finding"
     NEEDS_HUMAN = "needs_human"
+    PAYLOAD_REPLACED = "payload_replaced"
 
 
 class _Model(BaseModel):
@@ -152,5 +153,40 @@ class ListFilter(_Model):
     status: Status | None = None
     connector: str | None = None
     action_type: str | None = None
+    since: datetime | None = None
+    limit: int = Field(default=100, ge=1, le=10_000)
+
+
+class ShadowIssueType(StrEnum):
+    """Shadow-mode problems that happen before an action ID exists."""
+
+    INVALID_BUSINESS_KEYS = "invalid_business_keys"
+
+
+class NewShadowIssue(_Model):
+    """A shadow-mode problem to record. Holds no payload or message text."""
+
+    action_type: str = Field(min_length=1)
+    connector: str = Field(min_length=1)
+    issue: ShadowIssueType
+    # A class name only: exception messages may echo payload values.
+    error_type: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_.]*$")
+
+
+class ShadowIssue(_Model):
+    """A stored shadow-mode problem."""
+
+    id: int
+    at: datetime
+    action_type: str
+    connector: str
+    # Plain text on read, so issue types added later still load.
+    issue: str
+    error_type: str | None
+
+
+class ShadowIssueFilter(_Model):
+    """Which issues `LedgerStore.shadow_issues` returns, newest first."""
+
     since: datetime | None = None
     limit: int = Field(default=100, ge=1, le=10_000)

@@ -11,7 +11,11 @@ from oncer.core.models import (
     ListFilter,
     NewAction,
     NewEvent,
+    NewShadowIssue,
+    ShadowIssue,
+    ShadowIssueFilter,
 )
+from oncer.core.redact import RedactedJson
 from oncer.core.status import Status
 
 
@@ -21,6 +25,19 @@ class LedgerStore(Protocol):
 
     async def get_or_create(self, new: NewAction) -> ActionRow:
         """Insert a PENDING row (plus `intent_recorded`) unless it exists; return it."""
+        ...
+
+    async def get(self, action_id: str) -> ActionRow:
+        """Return one action, or raise ActionNotFoundError."""
+        ...
+
+    async def replace_payload(
+        self, action_id: str, payload_hash: str, payload: RedactedJson | None
+    ) -> ActionRow:
+        """Give a FAILED action a new payload and log `payload_replaced`.
+
+        Raises StatusConflictError unless the action is FAILED.
+        """
         ...
 
     async def transition(
@@ -44,4 +61,14 @@ class LedgerStore(Protocol):
 
     async def events(self, action_id: str) -> builtins.list[ActionEvent]:
         """Return an action's events in the order they were written."""
+        ...
+
+    async def record_shadow_issue(self, issue: NewShadowIssue) -> None:
+        """Record a shadow-mode problem that has no action ID."""
+        ...
+
+    async def shadow_issues(
+        self, filter: ShadowIssueFilter
+    ) -> builtins.list[ShadowIssue]:
+        """Return recorded shadow-mode problems, newest first."""
         ...
