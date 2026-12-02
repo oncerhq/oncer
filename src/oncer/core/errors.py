@@ -23,3 +23,7 @@ class PayloadConflictError(OncerError):
 
 class InvalidBusinessKeysError(OncerError):
     """Declared business keys cannot be used to derive an action ID."""
+
+
+class UnserialisablePayloadError(OncerError):
+    """An action's arguments can't be turned into JSON for hashing."""

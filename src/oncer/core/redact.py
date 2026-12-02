@@ -8,6 +8,8 @@ from pydantic import JsonValue
 
 REDACTED = "[REDACTED]"
 
+MIN_MASKED_VALUE_LENGTH = 4
+
 _SENSITIVE_KEY_PARTS = (
     "password",
     "passwd",
@@ -70,9 +72,33 @@ def redact(value: object, sensitive_fields: Iterable[str]) -> RedactedJson:
     return RedactedJson(_redact_value(value, (), rules))
 
 
-def redact_text(text: str) -> RedactedText:
-    """Mask secret-looking values (tokens, API keys, private keys) inside text."""
-    return RedactedText(_mask_secrets(text))
+def redact_text(text: str, known_values: Iterable[str] = ()) -> RedactedText:
+    """Mask secret-looking values inside text, plus whole-token `known_values`.
+
+    Pass `sensitive_values(payload, fields)` as `known_values` so an error message
+    that echoes a declared field (e.g. "invalid phone +55...") is masked too.
+    """
+    values = sorted({value for value in known_values if value}, key=len, reverse=True)
+    if not values:
+        return RedactedText(_mask_secrets(text))
+    # Longest first, so a value containing a shorter one is masked whole. Values
+    # match only as whole tokens: "1234" is masked in "id 1234", not in "12345".
+    alternatives = "|".join(re.escape(value) for value in values)
+    pattern = rf"(?<![0-9A-Za-z_])(?:{alternatives})(?![0-9A-Za-z_])"
+    return RedactedText(_mask_secrets(re.sub(pattern, REDACTED, text)))
+
+
+def sensitive_values(value: object, sensitive_fields: Iterable[str]) -> frozenset[str]:
+    """Return the text of every value `redact()` would hide, for masking free text.
+
+    Numbers are included as their text (551199 -> "551199"); booleans are not.
+    Values shorter than MIN_MASKED_VALUE_LENGTH are skipped: masking "1" or "no"
+    everywhere would destroy messages without protecting anything real.
+    """
+    rules = _parse_field_rules(sensitive_fields)
+    found: set[str] = set()
+    _collect_sensitive(value, (), rules, found)
+    return frozenset(text for text in found if len(text) >= MIN_MASKED_VALUE_LENGTH)
 
 
 def is_sensitive_key(key: str) -> bool:
@@ -124,9 +150,39 @@ def _redact_entry(
     key: str, value: object, parent: tuple[str, ...], rules: _FieldRules
 ) -> JsonValue:
     path = (*parent, key)
-    if key in rules.anywhere or path in rules.from_root or is_sensitive_key(key):
+    if _is_sensitive_entry(key, path, rules):
         return REDACTED
     return _redact_value(value, path, rules)
+
+
+def _collect_sensitive(
+    value: object, path: tuple[str, ...], rules: _FieldRules, found: set[str]
+) -> None:
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            child = (*path, str(key))
+            if _is_sensitive_entry(str(key), child, rules):
+                _collect_leaves(item, found)
+            else:
+                _collect_sensitive(item, child, rules, found)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            _collect_sensitive(item, path, rules, found)
+
+
+def _collect_leaves(value: object, found: set[str]) -> None:
+    if isinstance(value, Mapping):
+        for item in value.values():
+            _collect_leaves(item, found)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            _collect_leaves(item, found)
+    elif isinstance(value, str | int | float) and not isinstance(value, bool):
+        found.add(str(value))
+
+
+def _is_sensitive_entry(key: str, path: tuple[str, ...], rules: _FieldRules) -> bool:
+    return key in rules.anywhere or path in rules.from_root or is_sensitive_key(key)
 
 
 def _require_text_key(key: object) -> str:

@@ -6,7 +6,13 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import JsonValue
 
-from oncer.core.redact import REDACTED, is_sensitive_key, redact, redact_text
+from oncer.core.redact import (
+    REDACTED,
+    is_sensitive_key,
+    redact,
+    redact_text,
+    sensitive_values,
+)
 
 # Fake secrets in real formats; none of these are live credentials.
 SECRET_VALUES = {
@@ -191,3 +197,65 @@ def test_a_planted_secret_never_survives(
         nested = {segment: [nested, value]}
     output = json.dumps(redact(nested, ["phone"]).value)
     assert secret not in output
+
+
+def test_redact_text_masks_known_values_longest_first() -> None:
+    text = "phone +5511999990000 rejected (prefix +5511)"
+    masked = redact_text(text, ["+5511", "+5511999990000"]).value
+    assert masked == f"phone {REDACTED} rejected (prefix {REDACTED})"
+
+
+def test_sensitive_values_collects_declared_and_builtin_fields() -> None:
+    payload = {
+        "contact": {"phone": "+5511999990000", "name": "Carlos"},
+        "api_token": "tok-123456",
+        "ids": [{"phone": 551199999}],
+        "flag": {"phone": True},
+        "short": {"phone": "1"},
+    }
+    assert sensitive_values(payload, ["phone"]) == {
+        "+5511999990000",
+        "tok-123456",
+        "551199999",
+    }
+
+
+def test_sensitive_values_takes_whole_subtrees() -> None:
+    payload = {"secret": {"a": "alpha-value", "b": ["beta-value"]}}
+    assert sensitive_values(payload, []) == {"alpha-value", "beta-value"}
+
+
+def test_known_numeric_values_are_masked_in_text() -> None:
+    known = sensitive_values(
+        {"phone": 5511999990000, "amount": 1234.5}, ["phone", "amount"]
+    )
+    masked = redact_text("phone 5511999990000 rejected, amount 1234.5", known).value
+    assert masked == f"phone {REDACTED} rejected, amount {REDACTED}"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("pin 1234 rejected", f"pin {REDACTED} rejected"),
+        ("order-1234: bad", f"order-{REDACTED}: bad"),
+        ("(1234)", f"({REDACTED})"),
+        ("1234", REDACTED),
+        ("order 12345 failed", "order 12345 failed"),
+        ("id A1234 and 1234B", "id A1234 and 1234B"),
+        ("field_1234 missing", "field_1234 missing"),
+    ],
+)
+def test_known_values_are_masked_only_as_whole_tokens(text: str, expected: str) -> None:
+    assert redact_text(text, ["1234"]).value == expected
+
+
+def test_known_values_with_symbols_are_matched_literally() -> None:
+    masked = redact_text("bad phone +55 (11) 9999-0000.", ["+55 (11) 9999-0000"]).value
+    assert masked == f"bad phone {REDACTED}."
+    assert redact_text("a.b", ["a*b"]).value == "a.b"
+
+
+def test_error_message_stays_readable_after_masking() -> None:
+    known = sensitive_values({"name": "Ann", "email": "ann@example.com"}, ["email"])
+    masked = redact_text("Annotation failed for ann@example.com", known).value
+    assert masked == f"Annotation failed for {REDACTED}"
