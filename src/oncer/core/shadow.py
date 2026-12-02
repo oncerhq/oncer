@@ -1,0 +1,296 @@
+"""Shadow mode: record what Oncer would have done, never change what the caller sees.
+
+Every ledger step here is best-effort. A failure inside Oncer (store down, probe
+error, bad keys) is logged and swallowed so the wrapped call still runs exactly once
+and its own result or exception reaches the caller unchanged.
+"""
+
+import logging
+import uuid
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import TypeVar
+
+from oncer.core.clock import Clock
+from oncer.core.context import Context
+from oncer.core.errors import PayloadConflictError
+from oncer.core.failures import classify_error
+from oncer.core.ids import derive_action_id
+from oncer.core.ledger import apply_trigger, record_intent
+from oncer.core.models import (
+    ActionPatch,
+    ActionRow,
+    EventType,
+    Mode,
+    NewEvent,
+    NewShadowIssue,
+    ShadowIssueType,
+)
+from oncer.core.payload import Call
+from oncer.core.redact import RedactedText, redact, redact_text, sensitive_values
+from oncer.core.spec import ActionSpec
+from oncer.core.status import Status, Trigger
+from oncer.store.base import LedgerStore
+
+T = TypeVar("T")
+
+logger = logging.getLogger("oncer")
+
+StoreFactory = Callable[[], Awaitable[LedgerStore]]
+InvokeFunction = Callable[[Context], Awaitable[T]]
+UNKEYED_PREFIX = "unkeyed_"
+
+
+@dataclass
+class _Recorder:
+    """Ledger state for one shadow call. No method raises."""
+
+    clock: Clock
+    spec: ActionSpec
+    call: Call
+    action_id: str | None = None
+    bucket: str | None = None
+    store: LedgerStore | None = None
+    row: ActionRow | None = None
+    attempted: bool = False
+    keys_valid: bool = True
+    findings: list[str] = field(default_factory=list)
+
+    async def prepare(self, store_factory: StoreFactory) -> None:
+        try:
+            keys = await self.spec.business_keys(self.call)
+            self.bucket = self.spec.bucket_at(self.clock.now())
+            self.action_id = derive_action_id(self.spec.action_type, keys, self.bucket)
+        except Exception as error:
+            self.keys_valid = False
+            _log("deriving the action ID (ctx gets a placeholder ID)", error, None)
+            await self._record_invalid_keys(store_factory, error)
+            return
+        try:
+            self.store = await store_factory()
+            self.row = await self._record(self.store, self.action_id, keys)
+        except Exception as error:
+            _log("recording the intent", error, self.action_id)
+            return
+        await self._check_before_acting(self.store, self.row)
+
+    async def _record_invalid_keys(
+        self, store_factory: StoreFactory, error: Exception
+    ) -> None:
+        try:
+            store = await store_factory()
+            await store.record_shadow_issue(
+                NewShadowIssue(
+                    action_type=self.spec.action_type,
+                    connector=self.spec.connector,
+                    issue=ShadowIssueType.INVALID_BUSINESS_KEYS,
+                    error_type=type(error).__name__,
+                )
+            )
+        except Exception as store_error:
+            _log("recording the invalid-keys issue", store_error, None)
+
+    async def _record(
+        self, store: LedgerStore, action_id: str, keys: Mapping[str, object]
+    ) -> ActionRow:
+        try:
+            return await record_intent(
+                store,
+                action_type=self.spec.action_type,
+                connector=self.spec.connector,
+                keys=keys,
+                payload=self.call.payload,
+                mode=Mode.SHADOW,
+                sensitive_fields=self.spec.sensitive_fields,
+                bucket=self.bucket,
+                store_payload=self.spec.store_payload,
+            )
+        except PayloadConflictError:
+            await self._finding_for(action_id, "would_raise_payload_conflict")
+            return await store.get(action_id)
+
+    async def _check_before_acting(self, store: LedgerStore, row: ActionRow) -> None:
+        status = row.status
+        if status is Status.COMMITTED:
+            await self._finding("would_block_duplicate")
+        elif status is Status.UNKNOWN:
+            await self._finding("would_resolve_unknown_instead_of_executing")
+        elif status is Status.IN_FLIGHT:
+            await self._finding("would_report_in_progress")
+        else:
+            await self._guard()
+            await self._start_attempt(store, row)
+
+    async def _guard(self) -> None:
+        ctx = self.context()
+        if self.spec.probe is None or ctx is None:
+            return
+        try:
+            probe = await self.spec.run_probe(self.call, ctx)
+        except Exception as error:
+            _log("running the guard probe", error, self.action_id)
+            await self._finding("guard_probe_failed")
+            return
+        if probe.kind == "found":
+            await self._finding("probe_found_existing")
+            await self._finding("would_block_duplicate")
+        elif probe.kind == "ambiguous":
+            await self._finding("probe_ambiguous")
+            await self._finding("would_mark_unknown")
+
+    async def _start_attempt(self, store: LedgerStore, row: ActionRow) -> None:
+        trigger = (
+            Trigger.EXECUTE_STARTED
+            if row.status is Status.PENDING
+            else Trigger.RETRY_STARTED
+        )
+        try:
+            self.row = await apply_trigger(
+                store,
+                row.action_id,
+                row.status,
+                trigger,
+                ActionPatch(increment_attempts=True),
+            )
+            self.attempted = True
+            await self._event(
+                row.action_id, EventType.ATTEMPT_STARTED, {"attempt": self.row.attempts}
+            )
+        except Exception as error:
+            _log("starting the attempt", error, self.action_id)
+
+    async def after_success(self) -> None:
+        if not self.attempted:
+            return
+        await self._finish(Trigger.RESPONSE_SUCCEEDED, EventType.ATTEMPT_SUCCEEDED, {})
+
+    async def after_error(self, error: BaseException) -> None:
+        if not self.attempted:
+            return
+        verdict = classify_error(error, self.spec.classify_error)
+        known = sensitive_values(self.call.payload, self.spec.sensitive_fields)
+        message = redact_text(f"{type(error).__name__}: {error}", known)
+        if verdict == "ambiguous":
+            await self._finding("would_mark_unknown")
+        trigger = (
+            Trigger.RESPONSE_FAILED
+            if verdict == "definitive"
+            else Trigger.RESPONSE_UNCLEAR
+        )
+        data = {
+            "error_type": type(error).__name__,
+            "message": message.value,
+            "classification": verdict,
+        }
+        await self._finish(trigger, EventType.ATTEMPT_ERRORED, data, message)
+
+    async def _finish(
+        self,
+        trigger: Trigger,
+        event_type: EventType,
+        data: Mapping[str, object],
+        last_error: RedactedText | None = None,
+    ) -> None:
+        # `attempted` is only set once the store and row exist.
+        if self.store is None or self.row is None:  # pragma: no cover
+            return
+        try:
+            await self._event(
+                self.row.action_id, event_type, {"attempt": self.row.attempts, **data}
+            )
+            resolved_by = "response" if trigger is Trigger.RESPONSE_SUCCEEDED else None
+            self.row = await apply_trigger(
+                self.store,
+                self.row.action_id,
+                Status.IN_FLIGHT,
+                trigger,
+                ActionPatch(
+                    resolved_by=resolved_by,
+                    last_error=last_error,
+                    shadow_findings=redact({"findings": self.findings}, ()),
+                ),
+            )
+        except Exception as error:
+            _log("recording the outcome", error, self.action_id)
+
+    def context(self) -> Context | None:
+        if self.action_id is None:
+            return None
+        now = self.clock.now()
+        created_at: datetime = self.row.created_at if self.row else now
+        return Context(
+            action_id=self.action_id,
+            attempt=self.row.attempts if self.row else 0,
+            created_at=created_at,
+            last_attempt_at=None,
+            bucket=self.bucket,
+            window=(created_at, now),
+        )
+
+    def placeholder_context(self) -> Context:
+        """What the function gets when no action ID exists: never None, never shared."""
+        now = self.clock.now()
+        # Unique per call, so systems with native idempotency never merge two calls.
+        return Context(
+            action_id=f"{UNKEYED_PREFIX}{uuid.uuid4().hex}",
+            attempt=0,
+            created_at=now,
+            last_attempt_at=None,
+            bucket=None,
+            window=(now, now),
+            keys_valid=False,
+        )
+
+    async def _finding(self, finding: str) -> None:
+        if self.action_id is not None:
+            await self._finding_for(self.action_id, finding)
+
+    async def _finding_for(self, action_id: str, finding: str) -> None:
+        self.findings.append(finding)
+        await self._event(action_id, EventType.SHADOW_FINDING, {"finding": finding})
+
+    async def _event(self, action_id: str, event_type: EventType, data: object) -> None:
+        if self.store is None:  # pragma: no cover - events follow a recorded intent
+            return
+        try:
+            await self.store.append_event(
+                NewEvent(
+                    action_id=action_id,
+                    type=event_type,
+                    data=redact(data, self.spec.sensitive_fields),
+                )
+            )
+        except Exception as error:
+            _log("writing an event", error, action_id)
+
+
+async def run_shadow(
+    *,
+    store_factory: StoreFactory,
+    clock: Clock,
+    spec: ActionSpec,
+    call: Call,
+    invoke: InvokeFunction[T],
+) -> T:
+    """Call `invoke` exactly once and return its result (or raise its exception)."""
+    recorder = _Recorder(clock=clock, spec=spec, call=call)
+    await recorder.prepare(store_factory)
+    ctx = recorder.context() or recorder.placeholder_context()
+    try:
+        value = await invoke(ctx)
+    except BaseException as error:
+        await recorder.after_error(error)
+        raise
+    await recorder.after_success()
+    return value
+
+
+def _log(stage: str, error: BaseException, action_id: str | None) -> None:
+    # Type only: exception messages may echo payload values.
+    logger.warning(
+        "oncer shadow: %s failed (%s) for %s; the call runs unchanged",
+        stage,
+        type(error).__name__,
+        action_id or "an unrecorded action",
+    )
