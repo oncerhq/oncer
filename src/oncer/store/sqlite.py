@@ -24,6 +24,9 @@ from oncer.core.models import (
     ListFilter,
     NewAction,
     NewEvent,
+    NewShadowIssue,
+    ShadowIssue,
+    ShadowIssueFilter,
     parse_event_type,
 )
 from oncer.core.redact import RedactedJson, redact
@@ -104,6 +107,39 @@ class SqliteStore:
                 )
             return await self._fetch_action(new.action_id)
 
+    async def get(self, action_id: str) -> ActionRow:
+        """Return one action, or raise ActionNotFoundError."""
+        async with self._lock:
+            return await self._fetch_action(action_id)
+
+    async def replace_payload(
+        self, action_id: str, payload_hash: str, payload: RedactedJson | None
+    ) -> ActionRow:
+        """Give a FAILED action a new payload and log `payload_replaced`."""
+        async with self._write_transaction():
+            current = await self._fetch_action(action_id)
+            # Only FAILED: nothing happened externally, so the old intent is moot.
+            if current.status is not Status.FAILED:
+                raise StatusConflictError(
+                    f"{action_id} is {current.status}; only FAILED actions"
+                    " may get a new payload"
+                )
+            now = now_timestamp()
+            await self._connection.execute(
+                "UPDATE oncer_actions SET payload_hash = ?, payload = ?,"
+                " updated_at = ? WHERE action_id = ?",
+                (payload_hash, _to_json(payload), now, action_id),
+            )
+            hashes = redact(
+                {
+                    "old_payload_hash": current.payload_hash,
+                    "new_payload_hash": payload_hash,
+                },
+                (),
+            )
+            await self._insert_event(action_id, EventType.PAYLOAD_REPLACED, hashes, now)
+            return await self._fetch_action(action_id)
+
     async def transition(
         self, action_id: str, from_: Set[Status], to: Status, patch: ActionPatch
     ) -> ActionRow:
@@ -160,6 +196,49 @@ class SqliteStore:
             )
             rows = await cursor.fetchall()
         return [_action_from_row(row) for row in rows]
+
+    async def record_shadow_issue(self, issue: NewShadowIssue) -> None:
+        """Record a shadow-mode problem that has no action ID."""
+        async with self._write_transaction():
+            await self._connection.execute(
+                "INSERT INTO oncer_shadow_issues"
+                " (at, action_type, connector, issue, error_type)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (
+                    now_timestamp(),
+                    issue.action_type,
+                    issue.connector,
+                    issue.issue.value,
+                    issue.error_type,
+                ),
+            )
+
+    async def shadow_issues(
+        self, filter: ShadowIssueFilter
+    ) -> builtins.list[ShadowIssue]:
+        """Return recorded shadow-mode problems, newest first."""
+        where = ""
+        values: builtins.list[str | int] = []
+        if filter.since is not None:
+            where = " WHERE at >= ?"
+            values.append(format_timestamp(filter.since))
+        async with self._lock:
+            cursor = await self._connection.execute(
+                f"SELECT * FROM oncer_shadow_issues{where} ORDER BY id DESC LIMIT ?",
+                (*values, filter.limit),
+            )
+            rows = await cursor.fetchall()
+        return [
+            ShadowIssue(
+                id=row["id"],
+                at=parse_timestamp(row["at"]),
+                action_type=row["action_type"],
+                connector=row["connector"],
+                issue=row["issue"],
+                error_type=row["error_type"],
+            )
+            for row in rows
+        ]
 
     async def events(self, action_id: str) -> builtins.list[ActionEvent]:
         """Return an action's events in the order they were written."""

@@ -20,7 +20,10 @@ def test_bundled_migrations_are_found_via_importlib_resources() -> None:
 
 def test_loads_bundled_sqlite_migrations_in_order() -> None:
     migrations = load_sqlite_migrations()
-    assert [(m.version, m.name) for m in migrations] == [(1, "initial")]
+    assert [(m.version, m.name) for m in migrations] == [
+        (1, "initial"),
+        (2, "shadow_issues"),
+    ]
     assert "CREATE TABLE oncer_actions" in migrations[0].sql
 
 
