@@ -4,6 +4,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from fakes import FakeClock
 from hypothesis import settings
 
 from oncer.store import SqliteStore
@@ -30,3 +31,8 @@ def inspector(store: SqliteStore, db_path: Path) -> Iterator[sqlite3.Connection]
     """A separate plain connection to the store's file, to check what was written."""
     with closing(sqlite3.connect(db_path, isolation_level=None)) as connection:
         yield connection
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
