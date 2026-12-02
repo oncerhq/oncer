@@ -2,7 +2,12 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from oncer.core.timestamps import TIMESTAMP_LENGTH, format_timestamp, now_timestamp
+from oncer.core.timestamps import (
+    TIMESTAMP_LENGTH,
+    format_timestamp,
+    now_timestamp,
+    parse_timestamp,
+)
 
 
 @pytest.mark.parametrize(
@@ -45,3 +50,31 @@ def test_now_timestamp_is_fixed_width_utc() -> None:
     stamp = now_timestamp()
     assert len(stamp) == TIMESTAMP_LENGTH
     assert stamp.endswith("Z")
+
+
+@pytest.mark.parametrize(
+    "moment",
+    [
+        datetime(2026, 12, 2, 10, 0, tzinfo=UTC),
+        datetime(1, 1, 1, tzinfo=UTC),
+        datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC),
+    ],
+)
+def test_parse_round_trips(moment: datetime) -> None:
+    parsed = parse_timestamp(format_timestamp(moment))
+    assert parsed == moment
+    assert parsed.tzinfo is UTC
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2026-12-02T10:00:00Z",
+        "2026-12-02T10:00:00.000000+00:00",
+        "2026-12-02 10:00:00.000000Z",
+        "2026-13-02T10:00:00.000000Z",
+    ],
+)
+def test_parse_rejects_other_formats(text: str) -> None:
+    with pytest.raises(ValueError):
+        parse_timestamp(text)
