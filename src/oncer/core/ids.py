@@ -47,7 +47,7 @@ def _require_text_keys(value: object) -> None:
 
 
 def validate_business_keys(keys: Mapping[str, object]) -> dict[str, BusinessKeyValue]:
-    """Return `keys` if every value is a str, int or bool, else raise."""
+    """Return `keys` if every value is a non-blank str, an int or a bool, else raise."""
     if not isinstance(keys, Mapping) or not keys:
         raise InvalidBusinessKeysError("declare at least one business key")
     validated: dict[str, BusinessKeyValue] = {}
@@ -60,6 +60,9 @@ def validate_business_keys(keys: Mapping[str, object]) -> dict[str, BusinessKeyV
                 f"business key {name!r} must be str, int or bool, "
                 f"got {type(value).__name__}"
             )
+        # A blank value (e.g. a missing email) would give every such action one ID.
+        if isinstance(value, str) and not value.strip():
+            raise InvalidBusinessKeysError(f"business key {name!r} must not be blank")
         validated[name] = value
     return validated
 
