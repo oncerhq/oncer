@@ -4,7 +4,14 @@ import re
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    field_serializer,
+    field_validator,
+)
 
 from oncer.core.redact import RedactedJson, RedactedText
 from oncer.core.status import Status
@@ -103,14 +110,40 @@ class NewEvent(_Model):
     data: RedactedJson | None = None
 
 
+class UnknownEventType(_Model):
+    """An event type this version doesn't know (e.g. written by a newer Oncer)."""
+
+    name: str
+
+
+def parse_event_type(raw: str) -> EventType | UnknownEventType:
+    """Read a stored event type, keeping unknown ones instead of failing."""
+    try:
+        return EventType(raw)
+    except ValueError:
+        return UnknownEventType(name=raw)
+
+
 class ActionEvent(_Model):
     """One stored entry in an action's event log."""
 
     id: int
     action_id: str
     at: datetime
-    type: EventType
+    type: EventType | UnknownEventType
     data: JsonValue
+
+    @property
+    def type_name(self) -> str:
+        """The event type as stored, for display; works for unknown types too."""
+        if isinstance(self.type, UnknownEventType):
+            return self.type.name
+        return self.type.value
+
+    @field_serializer("type")
+    def _serialise_type(self, value: EventType | UnknownEventType) -> str:
+        # JSON output keeps the raw name, so known and unknown types look the same.
+        return self.type_name
 
 
 class ListFilter(_Model):
