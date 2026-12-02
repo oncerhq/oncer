@@ -17,6 +17,7 @@ from oncer.core.models import (
     Mode,
     NewAction,
     NewEvent,
+    UnknownEventType,
 )
 from oncer.core.redact import redact, redact_text
 from oncer.core.status import Status
@@ -249,3 +250,24 @@ async def test_transition_records_shadow_findings(store: SqliteStore) -> None:
     )
     assert row.shadow_findings == {"findings": ["probe_found_existing"]}
     assert row.resolved_by == "probe"
+
+
+async def test_unknown_event_types_load_with_their_raw_name(
+    store: SqliteStore,
+) -> None:
+    await created(store)
+    # Simulates a row written by a newer Oncer that knows more event types.
+    await store._connection.execute(
+        "INSERT INTO oncer_events (action_id, at, type, data)"
+        " VALUES ('act_one', '2026-12-02T10:00:00.000000Z', 'added_in_future', NULL)"
+    )
+
+    events = await store.events("act_one")
+
+    assert [event.type_name for event in events] == [
+        "intent_recorded",
+        "added_in_future",
+    ]
+    assert events[0].type is EventType.INTENT_RECORDED
+    assert events[1].type == UnknownEventType(name="added_in_future")
+    assert events[1].model_dump(mode="json")["type"] == "added_in_future"

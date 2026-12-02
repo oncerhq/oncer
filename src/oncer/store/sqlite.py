@@ -24,6 +24,7 @@ from oncer.core.models import (
     ListFilter,
     NewAction,
     NewEvent,
+    parse_event_type,
 )
 from oncer.core.redact import RedactedJson, redact
 from oncer.core.status import Status, ensure_edge_allowed
@@ -312,6 +313,6 @@ def _event_from_row(row: sqlite3.Row) -> ActionEvent:
         id=row["id"],
         action_id=row["action_id"],
         at=parse_timestamp(row["at"]),
-        type=row["type"],
+        type=parse_event_type(row["type"]),
         data=_from_json(row["data"]),
     )
