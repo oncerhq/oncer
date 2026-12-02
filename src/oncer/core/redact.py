@@ -1,0 +1,135 @@
+"""Redaction of secrets and declared sensitive fields: the one place it happens."""
+
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+
+from pydantic import JsonValue
+
+REDACTED = "[REDACTED]"
+
+_SENSITIVE_KEY_PARTS = (
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "apikey",
+    "authorization",
+    "cookie",
+    "privatekey",
+    "credential",
+)
+
+_SECRET_VALUE = re.compile(
+    "|".join(
+        [
+            r"(?i:\bbearer\s+[a-z0-9\-._~+/]+=*)",
+            r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*",
+            r"\b[sr]k_(?:live|test)_[A-Za-z0-9]+",
+            r"\bghp_[A-Za-z0-9]+",
+            r"\bgithub_pat_[A-Za-z0-9_]+",
+            r"\bxox[abp]-[A-Za-z0-9-]+",
+            r"\bAKIA[0-9A-Z]{16}\b",
+            # A truncated key (no END line) is still redacted to the end of the text.
+            r"(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?"
+            r"(?:-----END [A-Z ]*PRIVATE KEY-----|\Z))",
+        ]
+    )
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RedactedJson:
+    """JSON data that has been through `redact()`; the only JSON the ledger stores."""
+
+    value: JsonValue
+
+
+@dataclass(frozen=True, slots=True)
+class RedactedText:
+    """Text that has been through `redact_text()`, e.g. an error message."""
+
+    value: str
+
+
+@dataclass(frozen=True)
+class _FieldRules:
+    anywhere: frozenset[str]
+    from_root: frozenset[tuple[str, ...]]
+
+
+def redact(value: object, sensitive_fields: Iterable[str]) -> RedactedJson:
+    """Return a redacted copy of JSON data; the input is never modified.
+
+    `sensitive_fields` is required so no call can forget the action's declared
+    fields; pass () only when the data has no user content.
+    `sensitive_fields`: a bare name ("phone") matches that key at any depth; a dotted
+    path ("contact.phone") or a "$."-prefixed path ("$.phone") matches from the root.
+    """
+    rules = _parse_field_rules(sensitive_fields)
+    return RedactedJson(_redact_value(value, (), rules))
+
+
+def redact_text(text: str) -> RedactedText:
+    """Mask secret-looking values (tokens, API keys, private keys) inside text."""
+    return RedactedText(_mask_secrets(text))
+
+
+def is_sensitive_key(key: str) -> bool:
+    """Return True if a key's name alone marks its value as a secret."""
+    normalised = key.lower().replace("-", "").replace("_", "")
+    return any(part in normalised for part in _SENSITIVE_KEY_PARTS)
+
+
+def _mask_secrets(text: str) -> str:
+    return _SECRET_VALUE.sub(REDACTED, text)
+
+
+def _parse_field_rules(sensitive_fields: Iterable[str]) -> _FieldRules:
+    if isinstance(sensitive_fields, str):
+        raise TypeError("sensitive_fields must be a list of names, not a string")
+    anywhere: set[str] = set()
+    from_root: set[tuple[str, ...]] = set()
+    for field in sensitive_fields:
+        rooted = field.startswith("$.")
+        parts = tuple((field[2:] if rooted else field).split("."))
+        if not all(parts):
+            raise ValueError(f"invalid sensitive field: {field!r}")
+        if rooted or len(parts) > 1:
+            from_root.add(parts)
+        else:
+            anywhere.add(parts[0])
+    return _FieldRules(frozenset(anywhere), frozenset(from_root))
+
+
+def _redact_value(
+    value: object, path: tuple[str, ...], rules: _FieldRules
+) -> JsonValue:
+    if isinstance(value, Mapping):
+        return {
+            _require_text_key(key): _redact_entry(key, item, path, rules)
+            for key, item in value.items()
+        }
+    if isinstance(value, list | tuple):
+        # Lists are transparent to paths: "items.ssn" matches every item's ssn.
+        return [_redact_value(item, path, rules) for item in value]
+    if isinstance(value, str):
+        return _mask_secrets(value)
+    if value is None or isinstance(value, bool | int | float):
+        return value
+    raise TypeError(f"cannot redact {type(value).__name__}; convert it to JSON first")
+
+
+def _redact_entry(
+    key: str, value: object, parent: tuple[str, ...], rules: _FieldRules
+) -> JsonValue:
+    path = (*parent, key)
+    if key in rules.anywhere or path in rules.from_root or is_sensitive_key(key):
+        return REDACTED
+    return _redact_value(value, path, rules)
+
+
+def _require_text_key(key: object) -> str:
+    if not isinstance(key, str):
+        raise TypeError(f"JSON object keys must be text, got {type(key).__name__}")
+    return key
