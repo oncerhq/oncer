@@ -1,0 +1,25 @@
+"""Exceptions raised by Oncer."""
+
+
+class OncerError(Exception):
+    """Base class for every error Oncer raises."""
+
+
+class IllegalTransitionError(OncerError):
+    """A status change is not allowed by the status machine."""
+
+
+class StatusConflictError(OncerError):
+    """The action's status changed underneath us (another worker got there first)."""
+
+
+class ActionNotFoundError(OncerError):
+    """No ledger row exists for the given action ID."""
+
+
+class PayloadConflictError(OncerError):
+    """The same action ID arrived with a different payload."""
+
+
+class InvalidBusinessKeysError(OncerError):
+    """Declared business keys cannot be used to derive an action ID."""

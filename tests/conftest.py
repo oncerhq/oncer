@@ -4,8 +4,13 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 from oncer.store import SqliteStore
+
+# Per-example deadlines make property tests flaky on slow CI machines.
+settings.register_profile("oncer", deadline=None)
+settings.load_profile("oncer")
 
 
 @pytest.fixture

@@ -16,3 +16,4 @@ build/
 
 # Private project brief; kept locally only.
 docs/BUILD_PLAN.md
+.hypothesis/
