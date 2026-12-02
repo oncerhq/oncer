@@ -959,6 +959,7 @@ source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
     { name = "pydantic" },
+    { name = "typing-extensions" },
 ]
 
 [package.optional-dependencies]
@@ -1011,6 +1012,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'all'", specifier = ">=3.2" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.7" },
+    { name = "typing-extensions", specifier = ">=4.12" },
 ]
 provides-extras = ["all", "browser", "email", "hubspot", "mcp", "postgres", "stripe"]
 

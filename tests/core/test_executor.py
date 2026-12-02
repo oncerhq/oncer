@@ -1,0 +1,446 @@
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+
+import pytest
+from fakes import FakeClock
+
+from oncer.core.context import Context
+from oncer.core.errors import PayloadConflictError
+from oncer.core.executor import Executor
+from oncer.core.failures import DefinitiveFailure
+from oncer.core.ledger import apply_trigger, record_intent
+from oncer.core.models import ActionPatch, EventType, ListFilter, Mode
+from oncer.core.payload import Call
+from oncer.core.redact import REDACTED
+from oncer.core.results import AgentMessages, OncerResult, ProbeResult
+from oncer.core.spec import ActionSpec
+from oncer.core.status import Status, Trigger
+from oncer.store import SqliteStore
+
+PHONE = "+5511999990000"
+PAYLOAD = {"email": "carlos@example.com", "phone": PHONE}
+MESSAGES = AgentMessages()
+
+
+class Recorder:
+    """An execute function that records each call and plays back scripted outcomes."""
+
+    def __init__(self, *outcomes: object) -> None:
+        self.outcomes = list(outcomes) or [{"id": "c_1"}]
+        self.contexts: list[Context] = []
+
+    @property
+    def calls(self) -> int:
+        return len(self.contexts)
+
+    async def __call__(self, ctx: Context) -> object:
+        self.contexts.append(ctx)
+        outcome = self.outcomes[min(len(self.contexts), len(self.outcomes)) - 1]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+class Probe:
+    def __init__(self, *results: ProbeResult | Exception | object) -> None:
+        self.results = list(results)
+        self.contexts: list[Context] = []
+
+    def __call__(self, payload: object, ctx: Context) -> object:
+        self.contexts.append(ctx)
+        result = self.results[min(len(self.contexts), len(self.results)) - 1]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def spec(**overrides: object) -> ActionSpec:
+    base = ActionSpec(
+        action_type="crm.create_contact",
+        connector="crm",
+        keys=lambda payload: {"email": payload["email"]},
+        sensitive_fields=("phone",),
+        visibility_delay=5.0,
+    )
+    return replace(base, **overrides)  # type: ignore[arg-type]
+
+
+async def run(
+    store: SqliteStore,
+    clock: FakeClock,
+    execute: Callable[[Context], Awaitable[object]],
+    action: ActionSpec | None = None,
+    payload: object = PAYLOAD,
+) -> OncerResult[object]:
+    executor = Executor[object](
+        store=store,
+        clock=clock,
+        messages=MESSAGES,
+        spec=action or spec(),
+        call=Call(args=(payload,), kwargs={}, payload={"payload": payload}),
+        execute=execute,
+    )
+    return await executor.run()
+
+
+async def event_types(store: SqliteStore, action_id: str) -> list[str]:
+    return [event.type_name for event in await store.events(action_id)]
+
+
+async def test_first_run_executes_once_and_commits(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    execute = Recorder({"id": "c_1"})
+    action = spec(external_ref=lambda value: value["id"])
+    result = await run(store, clock, execute, action)
+
+    assert result.status is Status.COMMITTED
+    assert result.value == {"id": "c_1"}
+    assert result.external_ref == "c_1"
+    assert result.attempts == 1
+    assert result.agent_message == MESSAGES.committed
+    assert execute.calls == 1
+    row = await store.get(result.action_id)
+    assert (row.status, row.resolved_by, row.external_ref) == (
+        Status.COMMITTED,
+        "response",
+        "c_1",
+    )
+    assert await event_types(store, result.action_id) == [
+        "intent_recorded",
+        "status_changed",
+        "attempt_started",
+        "attempt_succeeded",
+        "status_changed",
+    ]
+
+
+async def test_rerun_of_committed_action_returns_stored_result_without_calling(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    action = spec(external_ref=lambda value: value["id"])
+    await run(store, clock, Recorder({"id": "c_1"}), action)
+    execute = Recorder({"id": "c_2"})
+
+    result = await run(store, clock, execute, action)
+
+    assert execute.calls == 0
+    assert result.status is Status.COMMITTED
+    assert result.value is None
+    assert result.external_ref == "c_1"
+
+
+async def test_committed_action_with_a_new_payload_conflicts(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    await run(store, clock, Recorder())
+    with pytest.raises(PayloadConflictError):
+        await run(store, clock, Recorder(), payload={**PAYLOAD, "phone": "+1555"})
+
+
+async def test_definitive_failure_marks_failed_with_redacted_error(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    execute = Recorder(DefinitiveFailure(f"invalid phone {PHONE}"))
+    result = await run(store, clock, execute)
+
+    assert result.status is Status.FAILED
+    assert result.agent_message == MESSAGES.failed
+    row = await store.get(result.action_id)
+    assert row.status is Status.FAILED
+    assert row.last_error is not None
+    assert PHONE not in row.last_error
+    assert REDACTED in row.last_error
+    events = await store.events(result.action_id)
+    assert PHONE not in str([event.data for event in events])
+
+
+async def test_classifier_can_mark_an_error_definitive(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    action = spec(classify_error=lambda error: "definitive")
+    result = await run(store, clock, Recorder(ValueError("bad")), action)
+    assert result.status is Status.FAILED
+
+
+async def test_broken_classifier_falls_back_to_ambiguous(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    def broken(error: BaseException) -> None:
+        raise RuntimeError("classifier bug")
+
+    action = spec(classify_error=broken)
+    result = await run(store, clock, Recorder(ValueError("bad")), action)
+    assert result.status is Status.UNKNOWN
+
+
+async def test_unclear_error_without_probe_stays_unknown_and_needs_human(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    execute = Recorder(TimeoutError())
+    result = await run(store, clock, execute)
+
+    assert result.status is Status.UNKNOWN
+    assert result.agent_message == MESSAGES.unknown
+    assert "needs_human" in await event_types(store, result.action_id)
+    assert clock.slept == []
+
+
+async def test_unknown_action_is_never_executed_again(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    await run(store, clock, Recorder(TimeoutError()))
+    execute = Recorder()
+    result = await run(store, clock, execute)
+    assert execute.calls == 0
+    assert result.status is Status.UNKNOWN
+
+
+async def test_unclear_error_then_probe_found_commits_after_visibility_delay(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    probe = Probe(ProbeResult.not_found(), ProbeResult.found("c_9", {"id": "c_9"}))
+    execute = Recorder(TimeoutError())
+    result = await run(store, clock, execute, spec(probe=probe))
+
+    assert execute.calls == 1
+    assert result.status is Status.COMMITTED
+    assert result.external_ref == "c_9"
+    assert result.value is None
+    assert sum(clock.slept) == pytest.approx(5.0, abs=0.5)
+    row = await store.get(result.action_id)
+    assert row.resolved_by == "probe"
+    assert row.evidence is not None
+
+
+async def test_no_sleep_when_visibility_delay_already_passed(
+    store: SqliteStore,
+) -> None:
+    clock = FakeClock(offset_seconds=60)
+    probe = Probe(ProbeResult.not_found(), ProbeResult.found("c_9"))
+    await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
+    assert clock.slept == []
+
+
+async def test_probe_not_found_retries_once_then_commits(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    probe = Probe(ProbeResult.not_found())
+    execute = Recorder(TimeoutError(), {"id": "c_2"})
+    result = await run(store, clock, execute, spec(probe=probe))
+
+    assert execute.calls == 2
+    assert result.status is Status.COMMITTED
+    assert result.attempts == 2
+    assert [ctx.attempt for ctx in execute.contexts] == [1, 2]
+
+
+async def test_probe_not_found_without_retries_left_is_failed(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    probe = Probe(ProbeResult.not_found())
+    action = spec(probe=probe, auto_retry_after_not_found=0)
+    execute = Recorder(TimeoutError())
+    result = await run(store, clock, execute, action)
+
+    assert execute.calls == 1
+    assert result.status is Status.FAILED
+
+
+async def test_retries_stop_after_the_configured_number(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    probe = Probe(ProbeResult.not_found())
+    execute = Recorder(TimeoutError())
+    result = await run(store, clock, execute, spec(probe=probe))
+
+    assert execute.calls == 2
+    assert result.status is Status.FAILED
+
+
+async def test_ambiguous_probe_leaves_unknown_and_needs_human(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    probe = Probe(ProbeResult.not_found(), ProbeResult.ambiguous({"matches": 2}))
+    result = await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
+
+    assert result.status is Status.UNKNOWN
+    types = await event_types(store, result.action_id)
+    assert types[-1] == "needs_human"
+
+
+async def test_probe_error_keeps_unknown_and_records_it(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    probe = Probe(ProbeResult.not_found(), ConnectionError(f"down {PHONE}"))
+    result = await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
+
+    assert result.status is Status.UNKNOWN
+    assert (await store.get(result.action_id)).status is Status.UNKNOWN
+    events = await store.events(result.action_id)
+    assert events[-1].type is EventType.PROBE_RUN
+    assert PHONE not in str(events[-1].data)
+
+
+async def test_probe_returning_wrong_type_counts_as_probe_error(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    probe = Probe(ProbeResult.not_found(), "found")
+    result = await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
+    assert result.status is Status.UNKNOWN
+    events = await store.events(result.action_id)
+    assert events[-1].data == {
+        "error_type": "TypeError",
+        "message": "TypeError: probe must return ProbeResult, got str",
+    }
+
+
+async def test_guard_found_commits_without_executing(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    execute = Recorder()
+    result = await run(
+        store, clock, execute, spec(probe=Probe(ProbeResult.found("c_0")))
+    )
+    assert execute.calls == 0
+    assert result.status is Status.COMMITTED
+    assert result.external_ref == "c_0"
+    assert result.attempts == 0
+
+
+async def test_guard_ambiguous_marks_unknown_without_executing(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    execute = Recorder()
+    result = await run(
+        store, clock, execute, spec(probe=Probe(ProbeResult.ambiguous()))
+    )
+    assert execute.calls == 0
+    assert result.status is Status.UNKNOWN
+    assert "needs_human" in await event_types(store, result.action_id)
+
+
+async def test_guard_error_reports_unknown_and_leaves_row_pending(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    execute = Recorder()
+    result = await run(
+        store, clock, execute, spec(probe=Probe(ConnectionError("down")))
+    )
+    assert execute.calls == 0
+    assert result.status is Status.UNKNOWN
+    assert (await store.get(result.action_id)).status is Status.PENDING
+    assert (await event_types(store, result.action_id))[-1] == "guard_checked"
+
+
+async def test_in_flight_action_reports_in_progress_and_is_untouched(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    row = await record_intent(
+        store,
+        action_type="crm.create_contact",
+        connector="crm",
+        keys={"email": "carlos@example.com"},
+        payload={"payload": PAYLOAD},
+        mode=Mode.ENFORCE,
+        sensitive_fields=("phone",),
+    )
+    await apply_trigger(
+        store,
+        row.action_id,
+        Status.PENDING,
+        Trigger.EXECUTE_STARTED,
+        ActionPatch(increment_attempts=True),
+    )
+    before = await store.events(row.action_id)
+    execute = Recorder()
+
+    result = await run(store, clock, execute)
+
+    assert execute.calls == 0
+    assert result.status is Status.UNKNOWN
+    assert result.agent_message == MESSAGES.in_progress
+    assert await store.events(row.action_id) == before
+
+
+async def test_failed_action_is_retried_on_the_next_run(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    await run(store, clock, Recorder(DefinitiveFailure("rejected")))
+    execute = Recorder()
+    result = await run(store, clock, execute)
+
+    assert execute.calls == 1
+    assert result.status is Status.COMMITTED
+    assert result.attempts == 2
+    changes = [
+        event.data
+        for event in await store.events(result.action_id)
+        if event.type is EventType.STATUS_CHANGED
+    ]
+    assert {"from": "FAILED", "to": "IN_FLIGHT"} in changes
+
+
+async def test_failed_action_can_be_retried_with_a_corrected_payload(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    await run(store, clock, Recorder(DefinitiveFailure("bad phone")))
+    corrected = {**PAYLOAD, "phone": "+5511888880000"}
+
+    result = await run(store, clock, Recorder(), payload=corrected)
+
+    assert result.status is Status.COMMITTED
+    assert "payload_replaced" in await event_types(store, result.action_id)
+
+
+async def test_cancellation_during_execute_marks_unknown_and_propagates(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    with pytest.raises(asyncio.CancelledError):
+        await run(store, clock, Recorder(asyncio.CancelledError()))
+    rows = await store.list(ListFilter())
+    assert [row.status for row in rows] == [Status.UNKNOWN]
+
+
+async def test_broken_external_ref_still_commits(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    def broken(value: object) -> str:
+        raise KeyError("id")
+
+    result = await run(store, clock, Recorder({"x": 1}), spec(external_ref=broken))
+
+    assert result.status is Status.COMMITTED
+    assert result.external_ref is None
+    events = await store.events(result.action_id)
+    succeeded = [e for e in events if e.type is EventType.ATTEMPT_SUCCEEDED]
+    assert succeeded[0].data == {"attempt": 1, "external_ref_error": "KeyError"}
+
+
+async def test_context_describes_the_attempt(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    execute = Recorder()
+    result = await run(store, clock, execute, spec(time_bucket="day"))
+
+    ctx = execute.contexts[0]
+    assert ctx.action_id == ctx.idempotency_key == result.action_id
+    assert ctx.attempt == 1
+    assert ctx.bucket == clock.now().strftime("%Y-%m-%d")
+    assert ctx.last_attempt_at is not None
+    assert ctx.window == (ctx.created_at, clock.now())
+
+
+async def test_unknown_from_guard_is_probed_without_waiting(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    probe = Probe(ProbeResult.ambiguous(), ProbeResult.found("c_3"))
+    execute = Recorder()
+    await run(store, clock, execute, spec(probe=probe))
+
+    result = await run(store, clock, execute, spec(probe=probe))
+
+    assert execute.calls == 0
+    assert result.status is Status.COMMITTED
+    assert clock.slept == []
