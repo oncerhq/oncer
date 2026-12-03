@@ -46,6 +46,10 @@ path = "src/oncer/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["src/oncer"]
 
+# An allowlist: anything not named here never ships, whatever sits in the tree.
+[tool.hatch.build.targets.sdist]
+only-include = ["src/oncer", "README.md", "LICENSE", "pyproject.toml"]
+
 [tool.ruff]
 # Ruff formats code blocks inside Markdown; the spec's examples are illustrative, not code.
 extend-exclude = ["*.md"]

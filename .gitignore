@@ -12,6 +12,10 @@ build/
 *.db-wal
 *.db-shm
 .env
+
+# Spreadsheets and exports never belong in the repo or a package.
+*.xlsx
+*.csv
 .DS_Store
 
 # Private project brief; kept locally only.
