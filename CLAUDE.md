@@ -20,6 +20,7 @@ The full spec is in `docs/BUILD_PLAN.md`. Read it before starting any milestone.
 - Type check: `uv run mypy src apps` (strict)
 - Test: `uv run pytest`
 - Test with Postgres too: `ONCER_TEST_POSTGRES_URL=postgresql://localhost/oncer_test uv run pytest` (Postgres tests are skipped without it; CI always sets it)
+- Browser tests need Chromium once: `uv run playwright install chromium` (they're skipped without it)
 - Demo CRM: `uv run python -m apps.demo_crm` (http://127.0.0.1:8100, login demo/demo)
 - Benchmark (offline): `uv run bench`
 
