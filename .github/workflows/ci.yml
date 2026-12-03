@@ -39,7 +39,19 @@ jobs:
       - run: uv sync --all-extras --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy src
+      - run: uv run mypy src apps
+      # Browser tests don't depend on the Python version, so one job runs them.
+      - name: Cache Playwright browsers
+        if: matrix.python-version == '3.13'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+      - name: Install Chromium
+        if: matrix.python-version == '3.13'
+        run: |
+          uv run playwright install --with-deps chromium
+          echo "ONCER_REQUIRE_BROWSER=1" >> "$GITHUB_ENV"
       - run: uv run pytest
 
   build:
