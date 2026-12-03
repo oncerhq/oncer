@@ -3,6 +3,7 @@
 import asyncio
 import os
 import weakref
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,6 +27,10 @@ _settings = _Settings()
 # Stores are bound to the event loop that opened them, so each loop gets its own.
 _opening: weakref.WeakKeyDictionary[
     asyncio.AbstractEventLoop, "asyncio.Task[LedgerStore]"
+] = weakref.WeakKeyDictionary()
+# One per loop: closes that loop's store when the loop shuts down.
+_closers: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, AsyncGenerator[None, None]
 ] = weakref.WeakKeyDictionary()
 
 
@@ -88,11 +93,11 @@ async def current_store() -> LedgerStore:
 
 async def close_current_store() -> None:
     """Close the store opened for the running event loop, if any."""
-    task = _opening.pop(asyncio.get_running_loop(), None)
-    if task is not None and task.done() and task.exception() is None:
-        store = task.result()
-        if isinstance(store, SqliteStore):
-            await store.close()
+    loop = asyncio.get_running_loop()
+    _opening.pop(loop, None)
+    closer = _closers.pop(loop, None)
+    if closer is not None:
+        await closer.aclose()
 
 
 def parse_sqlite_url(url: str) -> Path:
@@ -112,4 +117,21 @@ def _store_url() -> str:
 
 
 async def _open(url: str) -> LedgerStore:
-    return await SqliteStore.open(parse_sqlite_url(url))
+    store = await SqliteStore.open(parse_sqlite_url(url))
+    closer = _close_with_loop(store)
+    await anext(closer)
+    _closers[asyncio.get_running_loop()] = closer
+    return store
+
+
+async def _close_with_loop(store: SqliteStore) -> AsyncGenerator[None, None]:
+    """Close `store` when its event loop shuts down.
+
+    asyncio.run (and asyncio.Runner) finalise unfinished async generators before
+    closing the loop. Without this, aiosqlite's worker thread would keep the
+    process alive after the program's last line.
+    """
+    try:
+        yield
+    finally:
+        await store.close()
