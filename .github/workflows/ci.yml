@@ -14,6 +14,22 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: oncer
+          POSTGRES_PASSWORD: oncer
+          POSTGRES_DB: oncer_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oncer"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      ONCER_TEST_POSTGRES_URL: postgresql://oncer:oncer@localhost:5432/oncer_test
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
@@ -34,7 +50,10 @@ jobs:
       - run: uv build
       - name: Wheel contains every SQL migration
         run: |
-          expected=$(ls src/oncer/store/migrations/sqlite/*.sql | wc -l)
-          actual=$(unzip -Z1 dist/*.whl | grep -c '^oncer/store/migrations/sqlite/.*\.sql$')
-          echo "expected=$expected actual=$actual"
-          test "$expected" -eq "$actual"
+          for backend in sqlite postgres; do
+            expected=$(ls src/oncer/store/migrations/$backend/*.sql | wc -l)
+            actual=$(unzip -Z1 dist/*.whl | grep -c "^oncer/store/migrations/$backend/.*\.sql$")
+            echo "$backend: expected=$expected actual=$actual"
+            test "$expected" -gt 0
+            test "$expected" -eq "$actual"
+          done
