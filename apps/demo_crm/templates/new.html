@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Demo CRM: new opportunity</title>
+<h1>New opportunity</h1>
+{% if saved_id %}<p>Saved opportunity <span id="saved-id">{{ saved_id }}</span></p>{% endif %}
+{% if error %}<p class="form-error">{{ error }}</p>{% endif %}
+<form method="post" action="/opportunities/new{% if query %}?{{ query }}{% endif %}">
+  <label>Name <input id="name" name="name"></label>
+  <label>Email <input id="email" name="email"></label>
+  <label>Phone <input id="phone" name="phone"></label>
+  <label>Notes <input id="notes" name="notes"></label>
+  <button type="submit">Save</button>
+</form>
+<p><a href="/opportunities">Search</a></p>

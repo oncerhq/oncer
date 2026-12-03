@@ -4,8 +4,10 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from demo_crm_support import logged_in_browser, running_crm
 from fakes import FakeClock
 from hypothesis import settings
+from playwright.async_api import BrowserContext
 from postgres_support import POSTGRES_URL, fresh_schema
 
 from oncer.store import SqliteStore
@@ -61,3 +63,17 @@ async def store_url(
         pytest.skip("set ONCER_TEST_POSTGRES_URL to run against Postgres")
     async with fresh_schema() as url:
         yield url
+
+
+@pytest.fixture
+def crm(tmp_path: Path) -> Iterator[str]:
+    """Base URL of a fresh demo CRM, with its own database."""
+    with running_crm(tmp_path / "crm.db") as base_url:
+        yield base_url
+
+
+@pytest.fixture
+async def browser_context(crm: str) -> AsyncIterator[BrowserContext]:
+    """A browser session logged in to `crm` (skips without Chromium)."""
+    async with logged_in_browser(crm) as context:
+        yield context

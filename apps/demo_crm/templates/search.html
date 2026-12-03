@@ -1,0 +1,14 @@
+<!doctype html>
+<title>Demo CRM: opportunities</title>
+<h1>Opportunities</h1>
+<form method="get" action="/opportunities">
+  <label>Email <input id="search-email" name="email" value="{{ email }}"></label>
+  <button type="submit">Search</button>
+</form>
+<table class="results">
+  <tr><th>ID</th><th>Name</th><th>Email</th></tr>
+  {% for opportunity in results %}
+  <tr class="result" data-id="{{ opportunity.id }}"><td>{{ opportunity.id }}</td><td>{{ opportunity.name }}</td><td>{{ opportunity.email }}</td></tr>
+  {% endfor %}
+</table>
+<p><a href="/opportunities/new">New opportunity</a></p>
