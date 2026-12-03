@@ -52,7 +52,7 @@ jobs:
         run: |
           uv run playwright install --with-deps chromium
           echo "ONCER_REQUIRE_BROWSER=1" >> "$GITHUB_ENV"
-      - run: uv run pytest
+      - run: uv run pytest --run-slow
 
   build:
     runs-on: ubuntu-latest

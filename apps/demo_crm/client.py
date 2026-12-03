@@ -4,6 +4,8 @@ This is what an integrator writes for a system without idempotency keys: a creat
 call, a search-by-business-key probe, and a rule for which errors are definite.
 """
 
+from collections.abc import Mapping
+
 import httpx
 from pydantic import BaseModel
 
@@ -21,10 +23,14 @@ class NewOpportunity(BaseModel):
 
 
 async def create_opportunity(
-    http: httpx.AsyncClient, opportunity: NewOpportunity
+    http: httpx.AsyncClient,
+    opportunity: NewOpportunity,
+    faults: Mapping[str, str] | None = None,
 ) -> int:
-    """Create an opportunity; return its ID."""
-    response = await http.post("/api/opportunities", json=opportunity.model_dump())
+    """Create an opportunity; return its ID. `faults` go in the query string."""
+    response = await http.post(
+        "/api/opportunities", params=faults, json=opportunity.model_dump()
+    )
     response.raise_for_status()
     return int(response.json()["id"])
 

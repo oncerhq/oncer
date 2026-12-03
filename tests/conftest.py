@@ -4,17 +4,35 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from demo_crm_support import logged_in_browser, running_crm
+from demo_crm_support import logged_in_browser
 from fakes import FakeClock
 from hypothesis import settings
 from playwright.async_api import BrowserContext
 from postgres_support import POSTGRES_URL, fresh_schema
 
+from apps.demo_crm.server import running_crm
 from oncer.store import SqliteStore
 
 # Per-example deadlines make property tests flaky on slow CI machines.
 settings.register_profile("oncer", deadline=None)
 settings.load_profile("oncer")
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--run-slow", action="store_true", help="also run tests marked slow"
+    )
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    if config.getoption("--run-slow"):
+        return
+    skip = pytest.mark.skip(reason="slow: run with --run-slow")
+    for item in items:
+        if "slow" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture
