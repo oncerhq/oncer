@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Generic, TypeVar
 
@@ -10,13 +10,14 @@ from pydantic_core import to_jsonable_python
 
 from oncer.core.clock import Clock
 from oncer.core.context import Context
-from oncer.core.errors import StatusConflictError
+from oncer.core.errors import LeaseLostError, StatusConflictError
 from oncer.core.failures import classify_error
-from oncer.core.ledger import apply_trigger, record_intent
+from oncer.core.leases import acquire
+from oncer.core.ledger import apply_trigger, new_intent, reconcile_payload
 from oncer.core.models import ActionPatch, ActionRow, EventType, Mode, NewEvent
 from oncer.core.payload import Call
 from oncer.core.redact import RedactedText, redact, redact_text, sensitive_values
-from oncer.core.results import AgentMessages, OncerResult, ProbeResult
+from oncer.core.results import AgentMessages, OncerResult, ProbeResult, ResultReason
 from oncer.core.spec import ActionSpec
 from oncer.core.status import Status, Trigger
 from oncer.store.base import LedgerStore
@@ -28,7 +29,7 @@ ExecuteFunction = Callable[[Context], Awaitable[T]]
 logger = logging.getLogger("oncer")
 
 
-@dataclass(frozen=True)
+@dataclass
 class Executor(Generic[T]):
     """Runs one call of one action in enforce mode."""
 
@@ -38,12 +39,13 @@ class Executor(Generic[T]):
     spec: ActionSpec
     call: Call
     execute: ExecuteFunction[T]
+    # Set once the lease is held; every status write is fenced with it.
+    _owner: str | None = field(default=None, init=False)
 
     async def run(self) -> OncerResult[T]:
         """Run the action at most once and report what really happened."""
         keys = await self.spec.business_keys(self.call)
-        row = await record_intent(
-            self.store,
+        new = new_intent(
             action_type=self.spec.action_type,
             connector=self.spec.connector,
             keys=keys,
@@ -53,22 +55,61 @@ class Executor(Generic[T]):
             bucket=self.spec.bucket_at(self.clock.now()),
             store_payload=self.spec.store_payload,
         )
-        try:
-            return await self._continue_from(row)
-        except StatusConflictError:
-            # Another worker moved the action first; report what it did, don't fight.
-            return self._report(await self.store.get(row.action_id))
-
-    async def _continue_from(self, row: ActionRow) -> OncerResult[T]:
+        shared_keys = await self.spec.shared_lease_keys(self.call)
+        row = await self.store.get_or_create(new)
+        if row.status is not Status.FAILED:
+            # Raises on a conflicting payload; writes nothing.
+            await reconcile_payload(self.store, row, new)
         if row.status is Status.COMMITTED:
             return self._report(row)
-        if row.status is Status.IN_FLIGHT:
+        hold = await acquire(
+            self.store,
+            self.clock,
+            row.action_id,
+            shared_keys,
+            ttl=self.spec.lease_ttl,
+            wait=self.spec.lease_wait,
+        )
+        if hold == "action_busy":
             return self._result(row, Status.UNKNOWN, self.messages.in_progress)
+        if hold == "shared_busy":
+            return await self._busy(row, shared_keys)
+        self._owner = hold.owner
+        try:
+            row = await self.store.get(row.action_id)
+            row = await reconcile_payload(self.store, row, new, owner=hold.owner)
+            return await self._continue_from(row)
+        except (StatusConflictError, LeaseLostError):
+            # Another worker moved the action first; report what it did, don't fight.
+            return self._report(await self.store.get(row.action_id))
+        finally:
+            await hold.release()
+
+    async def _continue_from(self, row: ActionRow) -> OncerResult[T]:
+        # Never IN_FLIGHT here: taking the lease moves an orphaned row to UNKNOWN.
+        if row.status is Status.COMMITTED:
+            return self._report(row)
+        retries = self.spec.auto_retry_after_not_found
         if row.status is Status.UNKNOWN:
-            return await self._resolve_unknown(
-                row, self.spec.auto_retry_after_not_found
-            )
-        return await self._attempt(row, self.spec.auto_retry_after_not_found)
+            return await self._resolve_unknown(row, retries)
+        return await self._attempt(row, retries)
+
+    async def _busy(
+        self, row: ActionRow, shared_keys: tuple[str, ...]
+    ) -> OncerResult[T]:
+        """A shared resource stayed busy: nothing ran, the row is untouched."""
+        busy = {
+            "shared_keys": list(shared_keys),
+            "waited_seconds": self.spec.lease_wait,
+        }
+        await self._event(row, EventType.RESOURCE_BUSY, busy)
+        return self._result(
+            row,
+            Status.FAILED,
+            self.messages.busy,
+            reason="busy",
+            retryable=True,
+        )
 
     async def _attempt(self, row: ActionRow, retries_left: int) -> OncerResult[T]:
         if self.spec.probe is not None:
@@ -80,12 +121,9 @@ class Executor(Generic[T]):
             if row.status is Status.PENDING
             else Trigger.RETRY_STARTED
         )
-        row = await apply_trigger(
-            self.store,
-            row.action_id,
-            row.status,
-            trigger,
-            ActionPatch(increment_attempts=True),
+        # Fenced: confirms we still hold the lease just before calling out.
+        row = await self._apply(
+            row, row.status, trigger, ActionPatch(increment_attempts=True)
         )
         await self._event(row, EventType.ATTEMPT_STARTED, {"attempt": row.attempts})
         try:
@@ -104,22 +142,13 @@ class Executor(Generic[T]):
             return self._result(row, Status.UNKNOWN, self.messages.unknown)
         await self._event(row, EventType.GUARD_CHECKED, self._probe_data(probe))
         if probe.kind == "found":
-            row = await apply_trigger(
-                self.store,
-                row.action_id,
-                row.status,
-                Trigger.GUARD_FOUND,
-                self._probe_patch(probe, resolved_by="probe"),
+            patch = self._probe_patch(probe, resolved_by="probe")
+            return self._report(
+                await self._apply(row, row.status, Trigger.GUARD_FOUND, patch)
             )
-            return self._report(row)
         if probe.kind == "ambiguous":
-            row = await apply_trigger(
-                self.store,
-                row.action_id,
-                row.status,
-                Trigger.GUARD_AMBIGUOUS,
-                self._probe_patch(probe),
-            )
+            patch = self._probe_patch(probe)
+            row = await self._apply(row, row.status, Trigger.GUARD_AMBIGUOUS, patch)
             await self._needs_human(row, "guard probe was ambiguous")
             return self._report(row)
         return None
@@ -130,13 +159,16 @@ class Executor(Generic[T]):
         if ref_error is not None:
             data["external_ref_error"] = ref_error
         await self._event(row, EventType.ATTEMPT_SUCCEEDED, data)
-        row = await apply_trigger(
-            self.store,
-            row.action_id,
-            Status.IN_FLIGHT,
-            Trigger.RESPONSE_SUCCEEDED,
-            ActionPatch(external_ref=external_ref, resolved_by="response"),
-        )
+        patch = ActionPatch(external_ref=external_ref, resolved_by="response")
+        try:
+            row = await self._apply(
+                row, Status.IN_FLIGHT, Trigger.RESPONSE_SUCCEEDED, patch
+            )
+        except LeaseLostError:
+            # Another worker took over; its writes stand. The probe confirms ours.
+            late = {"outcome": "succeeded", "external_ref": external_ref}
+            await self._event(row, EventType.LEASE_LOST, late)
+            raise
         return self._result(row, Status.COMMITTED, self.messages.committed, value)
 
     async def _after_error(
@@ -146,21 +178,24 @@ class Executor(Generic[T]):
         data = {**self._error_data(error), "classification": verdict}
         await self._event(row, EventType.ATTEMPT_ERRORED, data)
         patch = ActionPatch(last_error=self._redacted_error(error))
-        if verdict == "definitive":
-            row = await apply_trigger(
-                self.store,
-                row.action_id,
-                Status.IN_FLIGHT,
-                Trigger.RESPONSE_FAILED,
-                patch,
-            )
-            return self._report(row)
-        row = await apply_trigger(
-            self.store, row.action_id, Status.IN_FLIGHT, Trigger.RESPONSE_UNCLEAR, patch
+        trigger = (
+            Trigger.RESPONSE_FAILED
+            if verdict == "definitive"
+            else Trigger.RESPONSE_UNCLEAR
         )
+        try:
+            row = await self._apply(row, Status.IN_FLIGHT, trigger, patch)
+        except LeaseLostError:
+            late = {"outcome": "errored", **data}
+            await self._event(row, EventType.LEASE_LOST, late)
+            if not isinstance(error, Exception):
+                raise error from None
+            raise
         if not isinstance(error, Exception):
-            # Cancellation or interrupt: the outcome is recorded as UNKNOWN; let it go.
+            # Cancellation or interrupt: the outcome is recorded; let it go.
             raise error
+        if verdict == "definitive":
+            return self._report(row)
         return await self._resolve_unknown(row, retries_left)
 
     async def _resolve_unknown(
@@ -177,34 +212,31 @@ class Executor(Generic[T]):
             return self._report(row)
         await self._event(row, EventType.PROBE_RUN, self._probe_data(probe))
         if probe.kind == "found":
-            row = await apply_trigger(
-                self.store,
-                row.action_id,
-                Status.UNKNOWN,
-                Trigger.PROBE_FOUND,
-                self._probe_patch(probe, resolved_by="probe"),
+            patch = self._probe_patch(probe, resolved_by="probe")
+            return self._report(
+                await self._apply(row, Status.UNKNOWN, Trigger.PROBE_FOUND, patch)
             )
-            return self._report(row)
         if probe.kind == "ambiguous":
-            row = await apply_trigger(
-                self.store,
-                row.action_id,
-                Status.UNKNOWN,
-                Trigger.PROBE_AMBIGUOUS,
-                self._probe_patch(probe),
-            )
+            patch = self._probe_patch(probe)
+            row = await self._apply(row, Status.UNKNOWN, Trigger.PROBE_AMBIGUOUS, patch)
             await self._needs_human(row, "probe was ambiguous")
             return self._report(row)
-        row = await apply_trigger(
-            self.store,
-            row.action_id,
-            Status.UNKNOWN,
-            Trigger.PROBE_NOT_FOUND,
-            self._probe_patch(probe, resolved_by="probe"),
-        )
+        patch = self._probe_patch(probe, resolved_by="probe")
+        row = await self._apply(row, Status.UNKNOWN, Trigger.PROBE_NOT_FOUND, patch)
         if retries_left > 0:
             return await self._attempt(row, retries_left - 1)
         return self._report(row)
+
+    async def _apply(
+        self,
+        row: ActionRow,
+        expected: Status,
+        trigger: Trigger,
+        patch: ActionPatch,
+    ) -> ActionRow:
+        return await apply_trigger(
+            self.store, row.action_id, expected, trigger, patch, owner=self._owner
+        )
 
     async def _wait_for_visibility(self, row: ActionRow) -> None:
         """Don't trust not_found until visibility_delay has passed since the attempt."""
@@ -243,7 +275,14 @@ class Executor(Generic[T]):
         return self._result(row, Status.UNKNOWN, self.messages.unknown)
 
     def _result(
-        self, row: ActionRow, status: Status, message: str, value: T | None = None
+        self,
+        row: ActionRow,
+        status: Status,
+        message: str,
+        value: T | None = None,
+        *,
+        reason: ResultReason | None = None,
+        retryable: bool = False,
     ) -> OncerResult[T]:
         return OncerResult[T](
             action_id=row.action_id,
@@ -253,6 +292,8 @@ class Executor(Generic[T]):
             evidence=row.evidence,
             agent_message=message,
             attempts=row.attempts,
+            reason=reason,
+            retryable=retryable,
             sensitive_fields=self.spec.sensitive_fields,
         )
 

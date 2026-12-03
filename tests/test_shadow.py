@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +11,14 @@ from hypothesis import strategies as st
 
 import oncer
 from oncer.core.context import Context
-from oncer.core.models import EventType, ListFilter, Mode, ShadowIssueFilter
+from oncer.core.ids import derive_lease_key
+from oncer.core.ledger import record_intent
+from oncer.core.models import (
+    EventType,
+    ListFilter,
+    Mode,
+    ShadowIssueFilter,
+)
 from oncer.core.status import Status
 from oncer.store import SqliteStore
 
@@ -253,6 +261,7 @@ outcomes = st.one_of(
     email=st.sampled_from(["a@b.c", "x@y.z", ""]),
     probe_kind=st.sampled_from([None, "found", "not_found", "ambiguous", "error"]),
     store_broken=st.booleans(),
+    resource_held=st.booleans(),
 )
 def test_shadow_matches_the_unwrapped_call(
     tmp_path_factory: pytest.TempPathFactory,
@@ -260,6 +269,7 @@ def test_shadow_matches_the_unwrapped_call(
     email: str,
     probe_kind: str | None,
     store_broken: bool,
+    resource_held: bool,
 ) -> None:
     def probe(email: str, phone: str, ctx: Context) -> oncer.ProbeResult:
         if probe_kind == "error":
@@ -275,11 +285,17 @@ def test_shadow_matches_the_unwrapped_call(
 
         path = tmp_path_factory.mktemp("shadow") / "oncer.db"
         store = await SqliteStore.open(path)
+        if resource_held:
+            await hold_shared_resource(store, "acct:shared")
         if store_broken:
             await store.close()
         try:
             wrapped = Counter(outcome)
-            options = {} if probe_kind is None else {"probe": probe}
+            options: dict[str, Any] = {
+                "lease_keys": lambda email, phone=PHONE: ["acct:shared"]
+            }
+            if probe_kind is not None:
+                options["probe"] = probe
             try:
                 actual: object = await shadow(wrapped, store, **options)(email)
             except Exception as error:
@@ -291,6 +307,26 @@ def test_shadow_matches_the_unwrapped_call(
         assert wrapped.calls == baseline.calls == 1
 
     asyncio.run(scenario())
+
+
+async def hold_shared_resource(store: SqliteStore, raw_key: str) -> None:
+    """Another worker, on another action, holds a shared resource."""
+    holder = await record_intent(
+        store,
+        action_type="crm.holder",
+        connector="crm",
+        keys={"id": "holder"},
+        payload={},
+        mode=Mode.ENFORCE,
+        sensitive_fields=(),
+    )
+    await store.acquire_leases(
+        holder.action_id,
+        (derive_lease_key(raw_key),),
+        "other-worker",
+        datetime.now(UTC),
+        30.0,
+    )
 
 
 class FlakyStore(SqliteStore):
@@ -343,3 +379,89 @@ async def test_store_failures_mid_call_are_swallowed(
     assert function.calls == 1
     assert row.status is expected_status
     assert "OSError" in caplog.text
+
+
+async def test_busy_shared_resource_never_waits_or_blocks(store: SqliteStore) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow(email: str, phone: str = PHONE) -> str:
+        started.set()
+        await release.wait()
+        return "first"
+
+    holder = shadow(slow, store, lease_keys=lambda email, phone=PHONE: ["acct:1"])
+    first = asyncio.create_task(holder("a@b.c"))
+    await started.wait()
+
+    function = Counter("second")
+    other = shadow(
+        function,
+        store,
+        type="crm.other",
+        lease_keys=lambda email, phone=PHONE: ["acct:1"],
+        lease_wait=60,
+    )
+    loop = asyncio.get_running_loop()
+    began = loop.time()
+    assert await other("x@y.z") == "second"
+    assert loop.time() - began < 1.0
+    assert function.calls == 1
+    release.set()
+    assert await first == "first"
+    rows = {row.action_type: row for row in await store.list(ListFilter())}
+    events = await store.events(rows["crm.other"].action_id)
+    found = [e.data for e in events if e.type is EventType.SHADOW_FINDING]
+    assert found == [{"finding": "would_wait_for_lease"}]
+
+
+async def test_action_lease_held_elsewhere_is_reported_not_waited_on(
+    store: SqliteStore,
+) -> None:
+    action = shadow(Counter(TimeoutError()), store)
+    with pytest.raises(TimeoutError):
+        await action("a@b.c")
+    (row,) = await store.list(ListFilter())
+    await store.acquire_leases(row.action_id, (), "w", datetime.now(UTC), 30.0)
+    before = await store.get(row.action_id)
+
+    error = TimeoutError("again")
+    function = Counter(error)
+    with pytest.raises(TimeoutError) as raised:
+        await shadow(function, store)("a@b.c")
+
+    assert raised.value is error
+    assert function.calls == 1
+    after = await store.get(row.action_id)
+    assert (after.status, after.attempts) == (before.status, before.attempts)
+    assert "would_report_in_progress" in await findings(store)
+
+
+async def test_invalid_lease_keys_are_logged_and_the_call_runs(
+    store: SqliteStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    function = Counter("ok")
+    caplog.set_level(logging.WARNING, "oncer")
+    action = shadow(function, store, lease_keys=lambda email, phone=PHONE: [""])
+    assert await action("a@b.c") == "ok"
+    assert function.calls == 1
+    assert "InvalidLeaseKeysError" in caplog.text
+    (row,) = await store.list(ListFilter())
+    assert row.status is Status.COMMITTED
+
+
+async def test_lease_lost_mid_call_keeps_the_result_and_records_it(
+    store: SqliteStore,
+) -> None:
+    async def recovered_mid_call(email: str, phone: str = PHONE) -> str:
+        # Simulates a stall long enough for recovery to take the action away.
+        await store.recover_expired(datetime.now(UTC) + timedelta(minutes=5))
+        return "ok"
+
+    assert await shadow(recovered_mid_call, store)("a@b.c") == "ok"
+    (row,) = await store.list(ListFilter())
+    assert row.status is Status.UNKNOWN
+    events = await store.events(row.action_id)
+    assert [e.data for e in events if e.type is EventType.LEASE_LOST] == [
+        {"outcome": "succeeded"}
+    ]

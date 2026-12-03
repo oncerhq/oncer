@@ -8,6 +8,8 @@ from oncer.core.errors import (
     ActionNotFoundError,
     IllegalTransitionError,
     InvalidBusinessKeysError,
+    InvalidLeaseKeysError,
+    LeaseLostError,
     OncerError,
     PayloadConflictError,
     StatusConflictError,
@@ -15,6 +17,7 @@ from oncer.core.errors import (
 )
 from oncer.core.failures import DefinitiveFailure, classify_http_status
 from oncer.core.models import Mode
+from oncer.core.recovery import recover
 from oncer.core.results import AgentMessages, OncerResult, ProbeResult
 from oncer.core.status import Status
 
@@ -28,6 +31,8 @@ __all__ = [
     "DefinitiveFailure",
     "IllegalTransitionError",
     "InvalidBusinessKeysError",
+    "InvalidLeaseKeysError",
+    "LeaseLostError",
     "Mode",
     "OncerError",
     "OncerResult",
@@ -39,6 +44,7 @@ __all__ = [
     "action",
     "classify_http_status",
     "configure",
+    "recover",
     "sync",
     "wrap",
 ]

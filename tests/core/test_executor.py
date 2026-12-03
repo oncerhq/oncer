@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 from fakes import FakeClock
@@ -10,7 +11,7 @@ from oncer.core.errors import PayloadConflictError
 from oncer.core.executor import Executor
 from oncer.core.failures import DefinitiveFailure
 from oncer.core.ledger import apply_trigger, record_intent
-from oncer.core.models import ActionPatch, EventType, ListFilter, Mode
+from oncer.core.models import ActionEvent, ActionPatch, EventType, ListFilter, Mode
 from oncer.core.payload import Call
 from oncer.core.redact import REDACTED
 from oncer.core.results import AgentMessages, OncerResult, ProbeResult
@@ -84,8 +85,20 @@ async def run(
     return await executor.run()
 
 
+LEASE_EVENTS = {EventType.LEASE_ACQUIRED, EventType.LEASE_RELEASED}
+
+
 async def event_types(store: SqliteStore, action_id: str) -> list[str]:
-    return [event.type_name for event in await store.events(action_id)]
+    """The action's events, minus the lease bookkeeping around every run."""
+    return [
+        event.type_name
+        for event in await store.events(action_id)
+        if event.type not in LEASE_EVENTS
+    ]
+
+
+async def work_events(store: SqliteStore, action_id: str) -> list[ActionEvent]:
+    return [e for e in await store.events(action_id) if e.type not in LEASE_EVENTS]
 
 
 async def test_first_run_executes_once_and_commits(
@@ -278,7 +291,7 @@ async def test_probe_error_keeps_unknown_and_records_it(
 
     assert result.status is Status.UNKNOWN
     assert (await store.get(result.action_id)).status is Status.UNKNOWN
-    events = await store.events(result.action_id)
+    events = await work_events(store, result.action_id)
     assert events[-1].type is EventType.PROBE_RUN
     assert PHONE not in str(events[-1].data)
 
@@ -289,7 +302,7 @@ async def test_probe_returning_wrong_type_counts_as_probe_error(
     probe = Probe(ProbeResult.not_found(), "found")
     result = await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
     assert result.status is Status.UNKNOWN
-    events = await store.events(result.action_id)
+    events = await work_events(store, result.action_id)
     assert events[-1].data == {
         "error_type": "TypeError",
         "message": "TypeError: probe must return ProbeResult, got str",
@@ -334,9 +347,8 @@ async def test_guard_error_reports_unknown_and_leaves_row_pending(
     assert (await event_types(store, result.action_id))[-1] == "guard_checked"
 
 
-async def test_in_flight_action_reports_in_progress_and_is_untouched(
-    store: SqliteStore, clock: FakeClock
-) -> None:
+async def start_elsewhere(store: SqliteStore, clock: FakeClock, owner: str) -> str:
+    """Put the action IN_FLIGHT under another worker's lease."""
     row = await record_intent(
         store,
         action_type="crm.create_contact",
@@ -346,14 +358,23 @@ async def test_in_flight_action_reports_in_progress_and_is_untouched(
         mode=Mode.ENFORCE,
         sensitive_fields=("phone",),
     )
+    await store.acquire_leases(row.action_id, (), owner, clock.now(), 30.0)
     await apply_trigger(
         store,
         row.action_id,
         Status.PENDING,
         Trigger.EXECUTE_STARTED,
         ActionPatch(increment_attempts=True),
+        owner=owner,
     )
-    before = await store.events(row.action_id)
+    return row.action_id
+
+
+async def test_action_running_elsewhere_reports_in_progress_and_is_untouched(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    action_id = await start_elsewhere(store, clock, "other-worker")
+    before = await store.events(action_id)
     execute = Recorder()
 
     result = await run(store, clock, execute)
@@ -361,7 +382,28 @@ async def test_in_flight_action_reports_in_progress_and_is_untouched(
     assert execute.calls == 0
     assert result.status is Status.UNKNOWN
     assert result.agent_message == MESSAGES.in_progress
-    assert await store.events(row.action_id) == before
+    assert await store.events(action_id) == before
+
+
+async def test_orphaned_in_flight_action_is_recovered_then_probed(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    action_id = await start_elsewhere(store, clock, "crashed-worker")
+    clock.current += timedelta(seconds=31)
+    execute = Recorder()
+    probe = Probe(ProbeResult.found("c_7"))
+
+    result = await run(store, clock, execute, spec(probe=probe))
+
+    assert execute.calls == 0
+    assert result.status is Status.COMMITTED
+    assert result.external_ref == "c_7"
+    changes = [
+        e.data
+        for e in await store.events(action_id)
+        if e.type is EventType.STATUS_CHANGED
+    ]
+    assert {"from": "IN_FLIGHT", "to": "UNKNOWN", "reason": "lease_expired"} in changes
 
 
 async def test_failed_action_is_retried_on_the_next_run(

@@ -1,13 +1,15 @@
 """The storage interface every ledger store implements."""
 
 import builtins
-from collections.abc import Set
+from collections.abc import Sequence, Set
+from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from oncer.core.models import (
     ActionEvent,
     ActionPatch,
     ActionRow,
+    LeaseOutcome,
     ListFilter,
     NewAction,
     NewEvent,
@@ -21,7 +23,11 @@ from oncer.core.status import Status
 
 @runtime_checkable
 class LedgerStore(Protocol):
-    """Durable storage for actions and their event logs. Lease methods arrive in M4."""
+    """Durable storage for actions, their event logs and their leases.
+
+    Fencing: a write that passes `owner` succeeds only if, in the same transaction,
+    that owner still holds the action's lease; otherwise LeaseLostError.
+    """
 
     async def get_or_create(self, new: NewAction) -> ActionRow:
         """Insert a PENDING row (plus `intent_recorded`) unless it exists; return it."""
@@ -32,21 +38,32 @@ class LedgerStore(Protocol):
         ...
 
     async def replace_payload(
-        self, action_id: str, payload_hash: str, payload: RedactedJson | None
+        self,
+        action_id: str,
+        payload_hash: str,
+        payload: RedactedJson | None,
+        owner: str | None = None,
     ) -> ActionRow:
         """Give a FAILED action a new payload and log `payload_replaced`.
 
-        Raises StatusConflictError unless the action is FAILED.
+        Raises StatusConflictError unless the action is FAILED, and LeaseLostError
+        if `owner` is given and no longer holds the action's lease.
         """
         ...
 
     async def transition(
-        self, action_id: str, from_: Set[Status], to: Status, patch: ActionPatch
+        self,
+        action_id: str,
+        from_: Set[Status],
+        to: Status,
+        patch: ActionPatch,
+        owner: str | None = None,
     ) -> ActionRow:
         """Atomically move an action to `to` and log `status_changed`.
 
         Raises StatusConflictError if the current status is not in `from_`,
-        IllegalTransitionError if the edge is not allowed, and ActionNotFoundError.
+        IllegalTransitionError if the edge is not allowed, ActionNotFoundError,
+        and LeaseLostError if `owner` is given and no longer holds the lease.
         """
         ...
 
@@ -71,4 +88,44 @@ class LedgerStore(Protocol):
         self, filter: ShadowIssueFilter
     ) -> builtins.list[ShadowIssue]:
         """Return recorded shadow-mode problems, newest first."""
+        ...
+
+    async def acquire_leases(
+        self,
+        action_id: str,
+        shared_keys: Sequence[str],
+        owner: str,
+        now: datetime,
+        ttl: float,
+    ) -> LeaseOutcome:
+        """Take the action's lease and every shared lease, all or nothing.
+
+        Expired leases are taken over. If the action is IN_FLIGHT when its lease is
+        taken, its worker is gone: the action moves to UNKNOWN (`lease_expired`) in
+        the same transaction. Writes `lease_acquired` on success.
+        """
+        ...
+
+    async def renew_leases(
+        self,
+        action_id: str,
+        shared_keys: Sequence[str],
+        owner: str,
+        now: datetime,
+        ttl: float,
+    ) -> bool:
+        """Extend leases `owner` still holds; False (and no change) if any was lost."""
+        ...
+
+    async def release_leases(
+        self, action_id: str, shared_keys: Sequence[str], owner: str
+    ) -> None:
+        """Drop the leases `owner` holds; writes `lease_released` for the action."""
+        ...
+
+    async def recover_expired(self, now: datetime) -> builtins.list[str]:
+        """Move IN_FLIGHT actions with an expired or missing lease to UNKNOWN.
+
+        Also deletes expired leases. Returns the recovered action IDs.
+        """
         ...

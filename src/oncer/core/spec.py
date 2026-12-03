@@ -1,14 +1,15 @@
 """The declared, validated configuration of one guarded action."""
 
 import inspect
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, TypeVar
 
 from oncer.core.context import Context
+from oncer.core.errors import InvalidLeaseKeysError
 from oncer.core.failures import ErrorClassifier
-from oncer.core.ids import TimeBucket, time_bucket
+from oncer.core.ids import TimeBucket, derive_lease_key, time_bucket
 from oncer.core.payload import Call
 from oncer.core.results import ProbeResult
 
@@ -21,6 +22,7 @@ ProbeFunction = Callable[..., ProbeResult | Awaitable[ProbeResult]]
 # Any: it receives the wrapped function's return value, whose type the options lack.
 ExternalRefFunction = Callable[[Any], str | None]
 BucketFunction = Callable[[datetime], str]
+LeaseKeysFunction = Callable[..., Iterable[str] | Awaitable[Iterable[str]]]
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,9 @@ class ActionSpec:
     store_payload: bool = False
     auto_retry_after_not_found: int = 1
     reversibility: Reversibility = "reversible"
+    lease_keys: LeaseKeysFunction | None = None
+    lease_ttl: float = 30.0
+    lease_wait: float = 10.0
 
     def __post_init__(self) -> None:
         if not self.action_type or not self.connector:
@@ -47,6 +52,10 @@ class ActionSpec:
             raise ValueError("visibility_delay must be >= 0")
         if self.auto_retry_after_not_found < 0:
             raise ValueError("auto_retry_after_not_found must be >= 0")
+        if self.lease_ttl <= 0:
+            raise ValueError("lease_ttl must be > 0")
+        if self.lease_wait < 0:
+            raise ValueError("lease_wait must be >= 0")
         if self.reversibility not in ("reversible", "compensatable", "irreversible"):
             raise ValueError(f"unknown reversibility: {self.reversibility!r}")
 
@@ -64,6 +73,15 @@ class ActionSpec:
     async def business_keys(self, call: Call) -> Mapping[str, object]:
         """Run the declared `keys` function on the call's arguments."""
         return await resolve(self.keys(*call.args, **call.kwargs))
+
+    async def shared_lease_keys(self, call: Call) -> tuple[str, ...]:
+        """The hashed shared-resource lease keys for this call, sorted and unique."""
+        if self.lease_keys is None:
+            return ()
+        raw = await resolve(self.lease_keys(*call.args, **call.kwargs))
+        if isinstance(raw, str) or not isinstance(raw, Iterable):
+            raise InvalidLeaseKeysError("lease_keys must return a list of strings")
+        return tuple(sorted({derive_lease_key(key) for key in raw}))
 
     async def run_probe(self, call: Call, ctx: Context) -> ProbeResult:
         """Run the probe; raise TypeError if it doesn't return a ProbeResult."""

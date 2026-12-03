@@ -9,13 +9,14 @@ from typing import Literal
 
 from pydantic import JsonValue
 
-from oncer.core.errors import InvalidBusinessKeysError
+from oncer.core.errors import InvalidBusinessKeysError, InvalidLeaseKeysError
 
 BusinessKeyValue = str | int | bool
 
 TimeBucket = Literal["hour", "day"]
 
 _ACTION_ID_PREFIX = "act_"
+_LEASE_KEY_PREFIX = "res_"
 _ACTION_ID_HASH_LENGTH = 26
 
 
@@ -82,9 +83,23 @@ def derive_action_id(
         "keys": business_keys,
         "bucket": bucket,
     }
+    return _ACTION_ID_PREFIX + _short_hash(document)
+
+
+def derive_lease_key(shared_key: object) -> str:
+    """Hash a declared shared-resource key (e.g. "account:x") into its lease key.
+
+    Only the hash is stored or logged, because raw keys may contain personal data.
+    """
+    if not isinstance(shared_key, str) or not shared_key.strip():
+        raise InvalidLeaseKeysError("shared lease keys must be non-blank strings")
+    return _LEASE_KEY_PREFIX + _short_hash({"lease": shared_key})
+
+
+def _short_hash(document: JsonValue) -> str:
     digest = hashlib.sha256(canonical_json(document).encode("utf-8")).digest()
     encoded = base64.b32encode(digest).decode("ascii")
-    return _ACTION_ID_PREFIX + encoded[:_ACTION_ID_HASH_LENGTH].lower()
+    return encoded[:_ACTION_ID_HASH_LENGTH].lower()
 
 
 def payload_hash(payload: object) -> str:
