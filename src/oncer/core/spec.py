@@ -39,7 +39,7 @@ class ActionSpec:
     visibility_delay: float = 5.0
     sensitive_fields: tuple[str, ...] = ()
     store_payload: bool = False
-    auto_retry_after_not_found: int = 1
+    auto_retry_after_not_found: int = 2
     reversibility: Reversibility = "reversible"
     lease_keys: LeaseKeysFunction | None = None
     lease_ttl: float = 30.0

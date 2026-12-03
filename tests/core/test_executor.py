@@ -261,14 +261,20 @@ async def test_probe_not_found_without_retries_left_is_failed(
     assert result.status is Status.FAILED
 
 
+@pytest.mark.parametrize(
+    ("configured", "calls"),
+    # By default, two retries after a confirmed not_found: three attempts in all.
+    [({}, 3), ({"auto_retry_after_not_found": 1}, 2)],
+)
 async def test_retries_stop_after_the_configured_number(
-    store: SqliteStore, clock: FakeClock
+    store: SqliteStore, clock: FakeClock, configured: dict[str, int], calls: int
 ) -> None:
     probe = Probe(ProbeResult.not_found())
     execute = Recorder(TimeoutError())
-    result = await run(store, clock, execute, spec(probe=probe))
+    result = await run(store, clock, execute, spec(probe=probe, **configured))
 
-    assert execute.calls == 2
+    assert execute.calls == calls
+    assert result.attempts == calls
     assert result.status is Status.FAILED
 
 

@@ -73,7 +73,7 @@ async def run(
         ("drop_response", "probe", 1),
         ("error_after_commit", "probe", 1),
         ("slow_save", "probe", 1),
-        # Never saved and never answered: the probe says not_found, so one retry.
+        # Never saved and never answered: the probe says not_found, so it retries.
         ("drop_before_save", "response", 2),
     ],
 )

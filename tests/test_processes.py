@@ -55,7 +55,7 @@ def wait_for(path: Path, timeout: float = 30.0) -> None:
     [
         # Killed after the effect: the probe finds it, nothing is retried.
         ("crash_after_effect", "probe", 1),
-        # Killed before the effect: the probe says not_found, so it retries once.
+        # Killed before the effect: the probe says not_found, so it retries.
         ("crash_before_effect", "response", 2),
     ],
 )

@@ -28,6 +28,12 @@ result.agent_message  # what the agent may tell the user
 From plain (non-async) code use `create_contact.run_sync(contact)`, or
 `oncer.sync.wrap(function, ...)`.
 
+When a call's outcome is unclear (a timeout, a lost connection), Oncer runs the
+probe. If the probe finds the record, the action is `COMMITTED`; if it confirms
+nothing was saved, Oncer calls again, up to 3 attempts in all
+(`auto_retry_after_not_found=2`, the default). It never retries without that
+confirmation.
+
 ## Mark validation errors as definitive
 
 Oncer can't know whether an exception means "the system rejected this" or "we
