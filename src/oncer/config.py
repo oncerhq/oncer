@@ -1,6 +1,7 @@
 """Global settings: which store, which mode, what the agent is told."""
 
 import asyncio
+import logging
 import os
 import weakref
 from collections.abc import AsyncGenerator
@@ -18,6 +19,8 @@ from oncer.store.urls import is_postgres_url, mask_url, split_postgres_url
 
 DEFAULT_STORE_URL = "sqlite:///oncer.db"
 _SQLITE_PREFIX = "sqlite:///"
+
+logger = logging.getLogger("oncer")
 
 
 @dataclass
@@ -138,7 +141,18 @@ async def _open(url: str) -> LedgerStore:
     if is_postgres_url(url):
         store = await _open_postgres(url)
     else:
-        store = await SqliteStore.open(parse_sqlite_url(url))
+        path = parse_sqlite_url(url)
+        is_new = not await asyncio.to_thread(path.exists)
+        store = await SqliteStore.open(path)
+        if is_new:
+            # Only way a first-time user learns where the ledger went.
+            hint = (
+                " (set ONCER_STORE to choose where; in production use one fixed"
+                " path or a Postgres URL)"
+                if url == DEFAULT_STORE_URL
+                else ""
+            )
+            logger.warning("oncer: created a new ledger at %s%s", path.resolve(), hint)
     # The "on startup" recovery sweep: once per process per opened store.
     try:
         await recover_store(store)

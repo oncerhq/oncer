@@ -11,6 +11,7 @@ from typing_extensions import Unpack
 from oncer.config import current_messages, current_mode, current_store
 from oncer.core.clock import SystemClock
 from oncer.core.context import Context
+from oncer.core.errors import ShadowModeError
 from oncer.core.executor import Executor
 from oncer.core.failures import ErrorClassifier
 from oncer.core.ids import TimeBucket
@@ -66,7 +67,7 @@ class Action(Generic[R]):
 
     async def __call__(self, *args: object, **kwargs: object) -> R | OncerResult[R]:
         call = bind_call(self._signature, args, kwargs)
-        if (self._mode or current_mode()) is Mode.SHADOW:
+        if self._mode_now() is Mode.SHADOW:
             return await run_shadow(
                 store_factory=self._get_store,
                 clock=SystemClock(),
@@ -74,6 +75,29 @@ class Action(Generic[R]):
                 call=call,
                 invoke=lambda ctx: self._invoke(call, ctx),
             )
+        return await self._enforce(call)
+
+    async def run(self, *args: object, **kwargs: object) -> OncerResult[R]:
+        """Run in enforce mode and return the OncerResult, typed without narrowing.
+
+        Raises ShadowModeError in shadow mode, which never returns an OncerResult
+        (it returns what the function returns): call the action directly there.
+
+        Example:
+            result = await create_contact.run(contact)  # OncerResult[dict]
+        """
+        call = bind_call(self._signature, args, kwargs)
+        if self._mode_now() is Mode.SHADOW:
+            raise ShadowModeError(
+                f"{self._spec.action_type} is in shadow mode, which returns the"
+                " function's own result: call the action directly, not .run()"
+            )
+        return await self._enforce(call)
+
+    def _mode_now(self) -> Mode:
+        return self._mode or current_mode()
+
+    async def _enforce(self, call: Call) -> OncerResult[R]:
         executor = Executor[R](
             store=await self._get_store(),
             clock=SystemClock(),

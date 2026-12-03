@@ -27,6 +27,10 @@ class AgentMessages(BaseModel):
     unknown: str = (
         "Do not call this tool again. Tell the user the result is being verified."
     )
+    needs_human: str = (
+        "Do not call this tool again. The result could not be confirmed automatically"
+        " and needs a person to check it. Tell the user it is unconfirmed."
+    )
     in_progress: str = (
         "Another worker is processing this. Do not retry."
         " Tell the user it is in progress."
@@ -83,6 +87,9 @@ class OncerResult(BaseModel, Generic[T]):
     """Set when the status alone would mislead: "busy" is a FAILED that never ran."""
     retryable: bool = False
     """True when calling again as-is is expected to work (e.g. a busy resource)."""
+    needs_human: bool = False
+    """True when Oncer can't settle an UNKNOWN by itself (no probe, or the probe was
+    ambiguous): a person must check and resolve it with `oncer.resolve()`."""
     sensitive_fields: tuple[str, ...] = Field(default=(), exclude=True, repr=False)
 
     @field_serializer("value")

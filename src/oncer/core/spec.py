@@ -10,7 +10,7 @@ from oncer.core.context import Context
 from oncer.core.errors import InvalidLeaseKeysError
 from oncer.core.failures import ErrorClassifier
 from oncer.core.ids import TimeBucket, derive_lease_key, time_bucket
-from oncer.core.payload import Call
+from oncer.core.payload import CONTEXT_PARAMETER, Call, takes_context
 from oncer.core.results import ProbeResult
 
 T = TypeVar("T")
@@ -84,10 +84,16 @@ class ActionSpec:
         return tuple(sorted({derive_lease_key(key) for key in raw}))
 
     async def run_probe(self, call: Call, ctx: Context) -> ProbeResult:
-        """Run the probe; raise TypeError if it doesn't return a ProbeResult."""
+        """Run the probe; raise TypeError if it doesn't return a ProbeResult.
+
+        Like the action itself, the probe gets `ctx` only if it declares it.
+        """
         if self.probe is None:
             raise ValueError(f"{self.action_type} declares no probe")
-        result = await resolve(self.probe(*call.args, **call.kwargs, ctx=ctx))
+        kwargs = dict(call.kwargs)
+        if takes_context(self.probe):
+            kwargs[CONTEXT_PARAMETER] = ctx
+        result = await resolve(self.probe(*call.args, **kwargs))
         if not isinstance(result, ProbeResult):
             raise TypeError(
                 f"probe must return ProbeResult, got {type(result).__name__}"

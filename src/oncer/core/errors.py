@@ -35,3 +35,11 @@ class LeaseLostError(OncerError):
 
 class InvalidLeaseKeysError(OncerError):
     """Declared shared lease keys cannot be used."""
+
+
+class ActionBusyError(OncerError):
+    """Another worker holds the action right now; try again once it finishes."""
+
+
+class ShadowModeError(OncerError):
+    """An enforce-only call (`action.run()`) was made in shadow mode."""

@@ -5,6 +5,7 @@ from oncer.action import Action, action, wrap
 from oncer.config import configure
 from oncer.core.context import Context
 from oncer.core.errors import (
+    ActionBusyError,
     ActionNotFoundError,
     IllegalTransitionError,
     InvalidBusinessKeysError,
@@ -12,12 +13,14 @@ from oncer.core.errors import (
     LeaseLostError,
     OncerError,
     PayloadConflictError,
+    ShadowModeError,
     StatusConflictError,
     UnserialisablePayloadError,
 )
 from oncer.core.failures import DefinitiveFailure, classify_http_status
 from oncer.core.models import Mode
 from oncer.core.recovery import recover
+from oncer.core.resolution import resolve
 from oncer.core.results import AgentMessages, OncerResult, ProbeResult
 from oncer.core.status import Status
 
@@ -25,6 +28,7 @@ __version__ = "0.0.0"
 
 __all__ = [
     "Action",
+    "ActionBusyError",
     "ActionNotFoundError",
     "AgentMessages",
     "Context",
@@ -38,6 +42,7 @@ __all__ = [
     "OncerResult",
     "PayloadConflictError",
     "ProbeResult",
+    "ShadowModeError",
     "Status",
     "StatusConflictError",
     "UnserialisablePayloadError",
@@ -45,6 +50,7 @@ __all__ = [
     "classify_http_status",
     "configure",
     "recover",
+    "resolve",
     "sync",
     "wrap",
 ]
