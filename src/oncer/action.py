@@ -184,7 +184,7 @@ def wrap(function: Callable[..., Any], **options: Unpack[ActionOptions]) -> Acti
         visibility_delay=options.get("visibility_delay", 5.0),
         sensitive_fields=tuple(options.get("sensitive_fields", ())),
         store_payload=options.get("store_payload", False),
-        auto_retry_after_not_found=options.get("auto_retry_after_not_found", 1),
+        auto_retry_after_not_found=options.get("auto_retry_after_not_found", 2),
         reversibility=options.get("reversibility", "reversible"),
         lease_keys=options.get("lease_keys"),
         lease_ttl=options.get("lease_ttl", 30.0),

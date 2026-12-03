@@ -117,7 +117,7 @@ async def test_a_clean_submit_commits_with_the_saved_id(
         # Saved, but no confirmation appeared: the probe finds the record.
         ("drop_response", "probe", 1),
         ("error_after_commit", "probe", 1),
-        # Never saved: the probe says not_found, so it retries once.
+        # Never saved: the probe says not_found, so it retries.
         ("drop_before_save", "response", 2),
     ],
 )
