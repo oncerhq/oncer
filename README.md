@@ -80,6 +80,52 @@ If it stays busy, the result is `FAILED` with `reason="busy"` and
 `retryable=True`: nothing was done, and calling again is safe. Only a hash of each
 key is stored.
 
+## Browser actions
+
+For systems without an API, `oncer[browser]` drives a web form with Playwright
+and checks the result by searching the UI:
+
+```python
+from urllib.parse import quote
+
+from oncer.connectors.browser import classify_browser_error, search_probe, submit_form
+
+@oncer.action(
+    type="crm.create_opportunity",
+    keys=lambda opp: {"email": opp.email},
+    probe=lambda opp, ctx: search_probe(
+        context,  # the logged-in session; the probe opens its own tab
+        url=f"/opportunities?email={quote(opp.email)}",
+        rows="table.results tr.result",  # 0: not found, 1: found, 2+: ambiguous
+        external_ref=lambda row: row.get_attribute("data-id"),
+    ),
+    classify_error=classify_browser_error,
+    lease_keys=lambda opp: [f"account:{login}"],  # one run per session at a time
+)
+async def create_opportunity(opp: Opportunity) -> str:
+    page = await context.new_page()
+    try:
+        return await submit_form(
+            page,
+            url="/opportunities/new",
+            fields={"#name": opp.name, "#email": opp.email},
+            submit="button[type=submit]",
+            confirmed="#saved-id",  # shown once the save went through
+            rejected=".form-error",  # shown when the form was refused
+        )
+    finally:
+        await page.close()
+```
+
+A failure before the submit click is a definite `FAILED`. From the moment the
+click is attempted, anything other than the `confirmed` or `rejected` element
+appearing in time makes the action `UNKNOWN`, and the probe settles it.
+
+The repository includes a small demo CRM with faults you can switch on (slow,
+lost or failed saves, delayed search results), for trying this out:
+`uv run python -m apps.demo_crm`, then log in as demo/demo at
+http://127.0.0.1:8100/login.
+
 ## Storage
 
 Oncer stores its ledger in SQLite by default (`oncer.db` in the working
