@@ -80,6 +80,35 @@ If it stays busy, the result is `FAILED` with `reason="busy"` and
 `retryable=True`: nothing was done, and calling again is safe. Only a hash of each
 key is stored.
 
+## Storage
+
+Oncer stores its ledger in SQLite by default (`oncer.db` in the working
+directory). That suits one machine. When workers run on several machines, use
+Postgres:
+
+```bash
+pip install 'oncer[postgres]'
+```
+
+```python
+oncer.configure(store="postgresql://user:password@host:5432/database")
+```
+
+or set `ONCER_STORE` to the same URL. Oncer creates its tables on first use, and
+lease expiry follows the database's clock, so workers agree on it even if their
+own clocks drift.
+
+Behind a connection pooler in transaction mode (PgBouncer, or the poolers in
+front of Supabase and Neon), turn off prepared statements, which those poolers
+can't keep:
+
+```python
+oncer.configure(store="postgresql://...?prepared_statements=false")
+```
+
+Poolers are supported this way, but so far Oncer is tested against plain Postgres
+only.
+
 ## Results and stored data
 
 - `result.value` is the raw return value, in memory only. It is never stored, and
