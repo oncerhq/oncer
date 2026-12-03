@@ -19,6 +19,7 @@ The full spec is in `docs/BUILD_PLAN.md`. Read it before starting any milestone.
 - Lint and format: `uv run ruff check . && uv run ruff format --check .`
 - Type check: `uv run mypy src` (strict)
 - Test: `uv run pytest`
+- Test with Postgres too: `ONCER_TEST_POSTGRES_URL=postgresql://localhost/oncer_test uv run pytest` (Postgres tests are skipped without it; CI always sets it)
 - Benchmark (offline): `uv run bench`
 
 Keep this list up to date when adding scripts.
