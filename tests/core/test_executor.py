@@ -358,7 +358,7 @@ async def start_elsewhere(store: SqliteStore, clock: FakeClock, owner: str) -> s
         mode=Mode.ENFORCE,
         sensitive_fields=("phone",),
     )
-    await store.acquire_leases(row.action_id, (), owner, clock.now(), 30.0)
+    await store.acquire_leases(row.action_id, (), owner, 30.0)
     await apply_trigger(
         store,
         row.action_id,

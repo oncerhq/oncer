@@ -32,6 +32,7 @@ from oncer.core.models import (
 )
 from oncer.core.redact import redact, redact_text
 from oncer.core.status import Status
+from oncer.core.timestamps import parse_timestamp
 from oncer.store import SqliteStore
 from oncer.store.base import LedgerStore
 
@@ -326,12 +327,15 @@ async def test_shadow_issues_are_recorded_and_listed_newest_first(
     assert len(await ledger.shadow_issues(ShadowIssueFilter(since=past))) == 2
 
 
-NOW = datetime(2026, 12, 3, 10, 0, tzinfo=UTC)
-TTL = 30.0
+# Leases expire by each store's own clock, which tests can't move, so lease tests
+# use short real TTLs: SHORT leases expire during a test, LONG ones never do.
+SHORT = 0.3
+LONG = 30.0
 
 
-def later(seconds: float) -> datetime:
-    return NOW + timedelta(seconds=seconds)
+async def expire() -> None:
+    """Wait until every SHORT lease has expired."""
+    await asyncio.sleep(SHORT + 0.1)
 
 
 async def statuses_seen(ledger: LedgerStore, action_id: str) -> list[object]:
@@ -342,9 +346,11 @@ async def statuses_seen(ledger: LedgerStore, action_id: str) -> list[object]:
     ]
 
 
-async def in_flight(ledger: LedgerStore, owner: str = "w1") -> ActionRow:
+async def in_flight(
+    ledger: LedgerStore, owner: str = "w1", ttl: float = SHORT
+) -> ActionRow:
     await created(ledger)
-    assert await ledger.acquire_leases("act_one", [], owner, NOW, TTL) == "acquired"
+    assert await ledger.acquire_leases("act_one", [], owner, ttl) == "acquired"
     return await ledger.transition(
         "act_one", {Status.PENDING}, Status.IN_FLIGHT, ActionPatch(), owner=owner
     )
@@ -352,26 +358,32 @@ async def in_flight(ledger: LedgerStore, owner: str = "w1") -> ActionRow:
 
 async def test_acquire_a_free_lease_and_log_it(ledger: LedgerStore) -> None:
     await created(ledger)
-    outcome = await ledger.acquire_leases("act_one", ["res_a"], "w1", NOW, TTL)
+    before = datetime.now(UTC)
+    outcome = await ledger.acquire_leases("act_one", ["res_a"], "w1", LONG)
+    after = datetime.now(UTC)
+
     assert outcome == "acquired"
     last = (await ledger.events("act_one"))[-1]
     assert last.type is EventType.LEASE_ACQUIRED
-    assert last.data == {
-        "owner": "w1",
-        "expires_at": "2026-12-03T10:00:30.000000Z",
-        "shared_keys": ["res_a"],
-    }
+    assert isinstance(last.data, dict)
+    assert (last.data["owner"], last.data["shared_keys"]) == ("w1", ["res_a"])
+    expires_at = parse_timestamp(str(last.data["expires_at"]))
+    # The store's clock may differ slightly from this process's.
+    slack = timedelta(seconds=1)
+    window = (
+        before + timedelta(seconds=LONG) - slack,
+        after + timedelta(seconds=LONG) + slack,
+    )
+    assert window[0] <= expires_at <= window[1]
 
 
 async def test_live_leases_held_by_others_are_busy(ledger: LedgerStore) -> None:
     await created(ledger)
     await created(ledger, "act_two")
-    await ledger.acquire_leases("act_one", ["res_a"], "w1", NOW, TTL)
+    await ledger.acquire_leases("act_one", ["res_a"], "w1", LONG)
 
-    assert await ledger.acquire_leases("act_one", [], "w2", later(29), TTL) == (
-        "action_busy"
-    )
-    assert await ledger.acquire_leases("act_two", ["res_a"], "w2", later(29), TTL) == (
+    assert await ledger.acquire_leases("act_one", [], "w2", LONG) == "action_busy"
+    assert await ledger.acquire_leases("act_two", ["res_a"], "w2", LONG) == (
         "shared_busy"
     )
 
@@ -379,31 +391,26 @@ async def test_live_leases_held_by_others_are_busy(ledger: LedgerStore) -> None:
 async def test_acquire_is_all_or_nothing(ledger: LedgerStore) -> None:
     await created(ledger)
     await created(ledger, "act_two")
-    await ledger.acquire_leases("act_one", ["res_b"], "w1", NOW, TTL)
+    await ledger.acquire_leases("act_one", ["res_b"], "w1", LONG)
 
-    outcome = await ledger.acquire_leases("act_two", ["res_a", "res_b"], "w2", NOW, TTL)
+    outcome = await ledger.acquire_leases("act_two", ["res_a", "res_b"], "w2", LONG)
 
     assert outcome == "shared_busy"
     # Nothing was taken: a third worker can still get res_a and act_two.
-    assert await ledger.acquire_leases("act_two", ["res_a"], "w3", NOW, TTL) == (
-        "acquired"
-    )
+    assert await ledger.acquire_leases("act_two", ["res_a"], "w3", LONG) == ("acquired")
 
 
 async def test_owner_can_reacquire_its_own_leases(ledger: LedgerStore) -> None:
     await created(ledger)
-    await ledger.acquire_leases("act_one", ["res_a"], "w1", NOW, TTL)
-    assert await ledger.acquire_leases("act_one", ["res_a"], "w1", NOW, TTL) == (
-        "acquired"
-    )
+    await ledger.acquire_leases("act_one", ["res_a"], "w1", LONG)
+    assert await ledger.acquire_leases("act_one", ["res_a"], "w1", LONG) == ("acquired")
 
 
 async def test_expired_leases_are_taken_over(ledger: LedgerStore) -> None:
     await created(ledger)
-    await ledger.acquire_leases("act_one", ["res_a"], "w1", NOW, TTL)
-    assert await ledger.acquire_leases("act_one", ["res_a"], "w2", later(30), TTL) == (
-        "acquired"
-    )
+    await ledger.acquire_leases("act_one", ["res_a"], "w1", SHORT)
+    await expire()
+    assert await ledger.acquire_leases("act_one", ["res_a"], "w2", LONG) == ("acquired")
     assert (await ledger.get("act_one")).status is Status.PENDING
 
 
@@ -411,10 +418,9 @@ async def test_taking_over_an_in_flight_action_moves_it_to_unknown(
     ledger: LedgerStore,
 ) -> None:
     await in_flight(ledger, "w1")
+    await expire()
 
-    assert await ledger.acquire_leases("act_one", [], "w2", later(31), TTL) == (
-        "acquired"
-    )
+    assert await ledger.acquire_leases("act_one", [], "w2", LONG) == "acquired"
 
     assert (await ledger.get("act_one")).status is Status.UNKNOWN
     assert (await statuses_seen(ledger, "act_one"))[-1] == {
@@ -426,7 +432,8 @@ async def test_taking_over_an_in_flight_action_moves_it_to_unknown(
 
 async def test_fenced_write_by_a_stale_owner_is_rejected(ledger: LedgerStore) -> None:
     await in_flight(ledger, "w1")
-    await ledger.acquire_leases("act_one", [], "w2", later(31), TTL)
+    await expire()
+    await ledger.acquire_leases("act_one", [], "w2", LONG)
     before = await ledger.get("act_one")
 
     with pytest.raises(LeaseLostError):
@@ -457,6 +464,7 @@ async def test_expired_but_untaken_lease_still_fences_for_its_owner(
     ledger: LedgerStore,
 ) -> None:
     await in_flight(ledger, "w1")
+    await expire()
     row = await ledger.transition(
         "act_one", {Status.IN_FLIGHT}, Status.COMMITTED, ActionPatch(), owner="w1"
     )
@@ -476,32 +484,42 @@ async def test_replace_payload_is_fenced(ledger: LedgerStore) -> None:
 
 async def test_renew_extends_only_leases_still_held(ledger: LedgerStore) -> None:
     await created(ledger)
-    await ledger.acquire_leases("act_one", ["res_a"], "w1", NOW, TTL)
+    await ledger.acquire_leases("act_one", ["res_a"], "w1", SHORT)
 
-    assert await ledger.renew_leases("act_one", ["res_a"], "w1", later(20), TTL)
-    # Renewed to 50s, so a takeover at 40s fails.
-    assert await ledger.acquire_leases("act_one", [], "w2", later(40), TTL) == (
-        "action_busy"
-    )
-    assert not await ledger.renew_leases("act_one", ["res_a"], "w2", later(40), TTL)
-    assert await ledger.acquire_leases("act_one", ["res_a"], "w2", later(51), TTL) == (
-        "acquired"
-    )
-    assert not await ledger.renew_leases("act_one", ["res_a"], "w1", later(52), TTL)
+    assert await ledger.renew_leases("act_one", ["res_a"], "w1", LONG)
+    await expire()
+    # Renewed, so the original SHORT expiry no longer applies.
+    assert await ledger.acquire_leases("act_one", [], "w2", LONG) == "action_busy"
+    assert not await ledger.renew_leases("act_one", ["res_a"], "w2", LONG)
+
+    assert await ledger.renew_leases("act_one", ["res_a"], "w1", SHORT)
+    await expire()
+    assert await ledger.acquire_leases("act_one", ["res_a"], "w2", LONG) == ("acquired")
+    assert not await ledger.renew_leases("act_one", ["res_a"], "w1", LONG)
+
+
+async def test_renew_fails_if_any_lease_was_lost(ledger: LedgerStore) -> None:
+    await created(ledger)
+    await created(ledger, "act_two")
+    await ledger.acquire_leases("act_one", ["res_a", "res_b"], "w1", SHORT)
+    await expire()
+    await ledger.acquire_leases("act_two", ["res_b"], "w2", LONG)
+
+    assert not await ledger.renew_leases("act_one", ["res_a", "res_b"], "w1", LONG)
+    # Nothing was extended: the action lease is still expired and can be taken.
+    assert await ledger.acquire_leases("act_one", [], "w3", LONG) == "acquired"
 
 
 async def test_release_drops_only_own_leases_and_logs_it(ledger: LedgerStore) -> None:
     await created(ledger)
-    await ledger.acquire_leases("act_one", ["res_a"], "w1", NOW, TTL)
+    await ledger.acquire_leases("act_one", ["res_a"], "w1", LONG)
 
     await ledger.release_leases("act_one", ["res_a"], "w2")
-    assert await ledger.acquire_leases("act_one", [], "w3", NOW, TTL) == "action_busy"
+    assert await ledger.acquire_leases("act_one", [], "w3", LONG) == "action_busy"
 
     await ledger.release_leases("act_one", ["res_a"], "w1")
     assert (await ledger.events("act_one"))[-1].type is EventType.LEASE_RELEASED
-    assert await ledger.acquire_leases("act_one", ["res_a"], "w3", NOW, TTL) == (
-        "acquired"
-    )
+    assert await ledger.acquire_leases("act_one", ["res_a"], "w3", LONG) == ("acquired")
     events_before = len(await ledger.events("act_one"))
     await ledger.release_leases("act_one", ["res_a"], "w1")
     assert len(await ledger.events("act_one")) == events_before
@@ -510,7 +528,7 @@ async def test_release_drops_only_own_leases_and_logs_it(ledger: LedgerStore) ->
 async def test_recover_expired_moves_stuck_actions_only(ledger: LedgerStore) -> None:
     await in_flight(ledger, "w1")
     await created(ledger, "act_live")
-    await ledger.acquire_leases("act_live", [], "w2", later(20), TTL)
+    await ledger.acquire_leases("act_live", [], "w2", LONG)
     await ledger.transition(
         "act_live", {Status.PENDING}, Status.IN_FLIGHT, ActionPatch(), owner="w2"
     )
@@ -519,13 +537,14 @@ async def test_recover_expired_moves_stuck_actions_only(ledger: LedgerStore) -> 
     await ledger.transition(
         "act_orphan", {Status.PENDING}, Status.IN_FLIGHT, ActionPatch()
     )
+    await expire()
 
-    recovered = await ledger.recover_expired(later(31))
+    recovered = await ledger.recover_expired()
 
     assert recovered == ["act_one", "act_orphan"]
     assert (await ledger.get("act_one")).status is Status.UNKNOWN
     assert (await ledger.get("act_live")).status is Status.IN_FLIGHT
-    assert await ledger.recover_expired(later(31)) == []
+    assert await ledger.recover_expired() == []
     with pytest.raises(LeaseLostError):
         await ledger.transition(
             "act_one", {Status.UNKNOWN}, Status.FAILED, ActionPatch(), owner="w1"
@@ -534,4 +553,4 @@ async def test_recover_expired_moves_stuck_actions_only(ledger: LedgerStore) -> 
 
 async def test_acquire_for_a_missing_action(ledger: LedgerStore) -> None:
     with pytest.raises(ActionNotFoundError):
-        await ledger.acquire_leases("act_missing", [], "w1", NOW, TTL)
+        await ledger.acquire_leases("act_missing", [], "w1", LONG)

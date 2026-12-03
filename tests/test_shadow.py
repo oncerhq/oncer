@@ -1,11 +1,12 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
+from fakes import FakeClock
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -324,7 +325,6 @@ async def hold_shared_resource(store: SqliteStore, raw_key: str) -> None:
         holder.action_id,
         (derive_lease_key(raw_key),),
         "other-worker",
-        datetime.now(UTC),
         30.0,
     )
 
@@ -422,7 +422,7 @@ async def test_action_lease_held_elsewhere_is_reported_not_waited_on(
     with pytest.raises(TimeoutError):
         await action("a@b.c")
     (row,) = await store.list(ListFilter())
-    await store.acquire_leases(row.action_id, (), "w", datetime.now(UTC), 30.0)
+    await store.acquire_leases(row.action_id, (), "w", 30.0)
     before = await store.get(row.action_id)
 
     error = TimeoutError("again")
@@ -451,11 +451,12 @@ async def test_invalid_lease_keys_are_logged_and_the_call_runs(
 
 
 async def test_lease_lost_mid_call_keeps_the_result_and_records_it(
-    store: SqliteStore,
+    store: SqliteStore, clock: FakeClock
 ) -> None:
     async def recovered_mid_call(email: str, phone: str = PHONE) -> str:
         # Simulates a stall long enough for recovery to take the action away.
-        await store.recover_expired(datetime.now(UTC) + timedelta(minutes=5))
+        clock.current += timedelta(minutes=5)
+        await store.recover_expired()
         return "ok"
 
     assert await shadow(recovered_mid_call, store)("a@b.c") == "ok"
