@@ -56,6 +56,30 @@ if response.status_code == 422:
 
 A `FAILED` action can be called again, including with a corrected payload.
 
+## Shared resources and crashes
+
+Each run holds a lease on its action, renewed in the background, so two workers
+never run the same action at once. If a worker dies mid-call, its lease expires
+and the action becomes `UNKNOWN`; the next run probes it instead of repeating it.
+The next process to open the store logs a line such as
+`oncer: recovered 1 stuck action`. Call `await oncer.recover()` to run this check
+yourself.
+
+When several actions share something that can only do one thing at a time, such
+as one browser session per account, declare it:
+
+```python
+@oncer.action(
+    ...,
+    lease_keys=lambda task: [f"account:{task.account_id}"],
+    lease_wait=10.0,  # seconds to wait for the resource
+)
+```
+
+If it stays busy, the result is `FAILED` with `reason="busy"` and
+`retryable=True`: nothing was done, and calling again is safe. Only a hash of each
+key is stored.
+
 ## Results and stored data
 
 - `result.value` is the raw return value, in memory only. It is never stored, and
