@@ -14,11 +14,8 @@ dependencies = [
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2"]
 mcp = ["mcp>=1.0"]
-stripe = ["httpx>=0.27"]
-hubspot = ["httpx>=0.27"]
-email = ["httpx>=0.27"]
 browser = ["playwright>=1.45"]
-all = ["oncer[postgres,mcp,stripe,hubspot,email,browser]"]
+all = ["oncer[postgres,mcp,browser]"]
 
 [project.urls]
 Homepage = "https://oncer.dev"
