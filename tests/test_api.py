@@ -350,6 +350,25 @@ def test_sync_close_swallows_store_errors_quietly(
     oncer.sync.close()
 
 
+def test_async_process_with_a_configured_store_exits(tmp_path: Path) -> None:
+    script = (
+        "import asyncio, oncer\n"
+        f"oncer.configure(store='sqlite:///{tmp_path / 'async.db'}')\n"
+        "async def f(a): return a\n"
+        "action = oncer.wrap(f, type='x.y', keys=lambda a: {'a': a})\n"
+        "print(asyncio.run(action(1)).status)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-W", "error", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert (done.returncode, done.stdout, done.stderr) == (0, "COMMITTED\n", "")
+    assert not (tmp_path / "async.db-wal").exists()
+
+
 def test_process_using_sync_calls_exits_quietly(tmp_path: Path) -> None:
     script = (
         "import oncer\n"
