@@ -13,6 +13,9 @@ T = TypeVar("T")
 
 ProbeKind = Literal["found", "not_found", "ambiguous"]
 
+ResultReason = Literal["busy"]
+"""Why a result needs telling apart from an ordinary one of the same status."""
+
 
 class AgentMessages(BaseModel):
     """What the agent is told it may say, per outcome."""
@@ -28,6 +31,7 @@ class AgentMessages(BaseModel):
         "Another worker is processing this. Do not retry."
         " Tell the user it is in progress."
     )
+    busy: str = "The resource is busy. Nothing was done. Try again shortly."
 
 
 class ProbeResult(BaseModel):
@@ -75,6 +79,10 @@ class OncerResult(BaseModel, Generic[T]):
     evidence: JsonValue = None
     agent_message: str
     attempts: int
+    reason: ResultReason | None = None
+    """Set when the status alone would mislead: "busy" is a FAILED that never ran."""
+    retryable: bool = False
+    """True when calling again as-is is expected to work (e.g. a busy resource)."""
     sensitive_fields: tuple[str, ...] = Field(default=(), exclude=True, repr=False)
 
     @field_serializer("value")

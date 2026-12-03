@@ -23,6 +23,8 @@ def make(**options: object) -> ActionSpec:
         {"visibility_delay": -1},
         {"auto_retry_after_not_found": -1},
         {"reversibility": "maybe"},
+        {"lease_ttl": 0},
+        {"lease_wait": -1},
     ],
 )
 def test_rejects_invalid_options(options: dict[str, object]) -> None:

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from oncer.core.models import Mode
+from oncer.core.recovery import recover_store
 from oncer.core.results import AgentMessages
 from oncer.store.base import LedgerStore
 from oncer.store.sqlite import SqliteStore
@@ -118,6 +119,12 @@ def _store_url() -> str:
 
 async def _open(url: str) -> LedgerStore:
     store = await SqliteStore.open(parse_sqlite_url(url))
+    # The "on startup" recovery sweep: once per process per opened store.
+    try:
+        await recover_store(store)
+    except BaseException:
+        await store.close()
+        raise
     closer = _close_with_loop(store)
     await anext(closer)
     _closers[asyncio.get_running_loop()] = closer

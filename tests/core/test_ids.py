@@ -6,8 +6,13 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from oncer.core.errors import InvalidBusinessKeysError
-from oncer.core.ids import derive_action_id, payload_hash, time_bucket
+from oncer.core.errors import InvalidBusinessKeysError, InvalidLeaseKeysError
+from oncer.core.ids import (
+    derive_action_id,
+    derive_lease_key,
+    payload_hash,
+    time_bucket,
+)
 
 ACTION_ID = re.compile(r"^act_[a-z2-7]{26}$")
 
@@ -171,3 +176,23 @@ def test_blank_value_is_rejected_even_next_to_a_valid_key() -> None:
 def test_values_with_surrounding_spaces_are_kept_as_is() -> None:
     padded = derive_action_id("t", {"email": " a@example.com "})
     assert padded != derive_action_id("t", {"email": "a@example.com"})
+
+
+def test_lease_key_golden_vector() -> None:
+    # Pinned: changing it would let old and new workers lock different keys.
+    assert derive_lease_key("account:demo:ana") == "res_bu4hfv7nrrq3y4l3wu6wwihg5k"
+
+
+def test_lease_keys_are_hashed_stable_and_distinct() -> None:
+    first = derive_lease_key("account:a")
+    assert first == derive_lease_key("account:a")
+    assert first != derive_lease_key("account:b")
+    assert first.startswith("res_")
+    assert len(first) == len("res_") + 26
+    assert "account" not in first
+
+
+@pytest.mark.parametrize("bad", ["", "   ", 7, None, ["account:a"]])
+def test_lease_keys_must_be_non_blank_text(bad: object) -> None:
+    with pytest.raises(InvalidLeaseKeysError):
+        derive_lease_key(bad)

@@ -5,8 +5,9 @@ import builtins
 import json
 import sqlite3
 import time
-from collections.abc import AsyncIterator, Set
+from collections.abc import AsyncIterator, Sequence, Set
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -14,13 +15,18 @@ from typing import Self
 import aiosqlite
 from pydantic import JsonValue
 
-from oncer.core.errors import ActionNotFoundError, StatusConflictError
+from oncer.core.errors import (
+    ActionNotFoundError,
+    LeaseLostError,
+    StatusConflictError,
+)
 from oncer.core.ids import canonical_json
 from oncer.core.models import (
     ActionEvent,
     ActionPatch,
     ActionRow,
     EventType,
+    LeaseOutcome,
     ListFilter,
     NewAction,
     NewEvent,
@@ -30,7 +36,7 @@ from oncer.core.models import (
     parse_event_type,
 )
 from oncer.core.redact import RedactedJson, redact
-from oncer.core.status import Status, ensure_edge_allowed
+from oncer.core.status import Status, Trigger, ensure_edge_allowed, next_status
 from oncer.core.timestamps import format_timestamp, now_timestamp, parse_timestamp
 from oncer.store.errors import StoreError
 from oncer.store.migrate import (
@@ -113,11 +119,16 @@ class SqliteStore:
             return await self._fetch_action(action_id)
 
     async def replace_payload(
-        self, action_id: str, payload_hash: str, payload: RedactedJson | None
+        self,
+        action_id: str,
+        payload_hash: str,
+        payload: RedactedJson | None,
+        owner: str | None = None,
     ) -> ActionRow:
         """Give a FAILED action a new payload and log `payload_replaced`."""
         async with self._write_transaction():
             current = await self._fetch_action(action_id)
+            await self._ensure_lease_owner(action_id, owner)
             # Only FAILED: nothing happened externally, so the old intent is moot.
             if current.status is not Status.FAILED:
                 raise StatusConflictError(
@@ -141,11 +152,17 @@ class SqliteStore:
             return await self._fetch_action(action_id)
 
     async def transition(
-        self, action_id: str, from_: Set[Status], to: Status, patch: ActionPatch
+        self,
+        action_id: str,
+        from_: Set[Status],
+        to: Status,
+        patch: ActionPatch,
+        owner: str | None = None,
     ) -> ActionRow:
         """Atomically move an action to `to` and log `status_changed`."""
         async with self._write_transaction():
             current = (await self._fetch_action(action_id)).status
+            await self._ensure_lease_owner(action_id, owner)
             if current not in from_:
                 expected = ", ".join(sorted(from_))
                 raise StatusConflictError(
@@ -196,6 +213,110 @@ class SqliteStore:
             )
             rows = await cursor.fetchall()
         return [_action_from_row(row) for row in rows]
+
+    async def acquire_leases(
+        self,
+        action_id: str,
+        shared_keys: Sequence[str],
+        owner: str,
+        now: datetime,
+        ttl: float,
+    ) -> LeaseOutcome:
+        """Take the action's lease and every shared lease, all or nothing."""
+        now_text = format_timestamp(now)
+        expires_at = format_timestamp(now + timedelta(seconds=ttl))
+        async with self._write_transaction():
+            current = await self._fetch_action(action_id)
+            if await self._held_by_other(action_id, owner, now_text):
+                return "action_busy"
+            for key in shared_keys:
+                if await self._held_by_other(key, owner, now_text):
+                    return "shared_busy"
+            if current.status is Status.IN_FLIGHT:
+                # A live lease would have made us busy, so its worker is gone.
+                await self._recover(action_id, now_timestamp())
+            await self._connection.executemany(
+                "INSERT INTO oncer_leases (key, owner, expires_at) VALUES (?, ?, ?)"
+                " ON CONFLICT (key) DO UPDATE SET"
+                " owner = excluded.owner, expires_at = excluded.expires_at",
+                [(key, owner, expires_at) for key in (action_id, *shared_keys)],
+            )
+            acquired = redact(
+                {
+                    "owner": owner,
+                    "expires_at": expires_at,
+                    "shared_keys": list(shared_keys),
+                },
+                (),
+            )
+            await self._insert_event(
+                action_id, EventType.LEASE_ACQUIRED, acquired, now_timestamp()
+            )
+            return "acquired"
+
+    async def renew_leases(
+        self,
+        action_id: str,
+        shared_keys: Sequence[str],
+        owner: str,
+        now: datetime,
+        ttl: float,
+    ) -> bool:
+        """Extend leases `owner` still holds; False (and no change) if any was lost."""
+        keys = (action_id, *shared_keys)
+        marks = ", ".join("?" * len(keys))
+        expires_at = format_timestamp(now + timedelta(seconds=ttl))
+        async with self._write_transaction():
+            cursor = await self._connection.execute(
+                "SELECT count(*) FROM oncer_leases"
+                f" WHERE owner = ? AND key IN ({marks})",
+                (owner, *keys),
+            )
+            row = await cursor.fetchone()
+            if row is None or row[0] != len(set(keys)):
+                return False
+            await self._connection.execute(
+                f"UPDATE oncer_leases SET expires_at = ? WHERE key IN ({marks})",
+                (expires_at, *keys),
+            )
+            return True
+
+    async def release_leases(
+        self, action_id: str, shared_keys: Sequence[str], owner: str
+    ) -> None:
+        """Drop the leases `owner` holds; writes `lease_released` for the action."""
+        keys = (action_id, *shared_keys)
+        marks = ", ".join("?" * len(keys))
+        async with self._write_transaction():
+            cursor = await self._connection.execute(
+                f"DELETE FROM oncer_leases WHERE owner = ? AND key IN ({marks})",
+                (owner, *keys),
+            )
+            if cursor.rowcount and await self._action_exists(action_id):
+                released = redact({"owner": owner}, ())
+                await self._insert_event(
+                    action_id, EventType.LEASE_RELEASED, released, now_timestamp()
+                )
+
+    async def recover_expired(self, now: datetime) -> builtins.list[str]:
+        """Move IN_FLIGHT actions with an expired or missing lease to UNKNOWN."""
+        now_text = format_timestamp(now)
+        async with self._write_transaction():
+            cursor = await self._connection.execute(
+                "SELECT a.action_id FROM oncer_actions a"
+                " LEFT JOIN oncer_leases l ON l.key = a.action_id"
+                " WHERE a.status = ? AND (l.key IS NULL OR l.expires_at <= ?)"
+                " ORDER BY a.action_id",
+                (Status.IN_FLIGHT.value, now_text),
+            )
+            stuck = [row["action_id"] for row in await cursor.fetchall()]
+            for action_id in stuck:
+                await self._recover(action_id, now_timestamp())
+            # Deleting expired leases makes their old owners' fenced writes fail.
+            await self._connection.execute(
+                "DELETE FROM oncer_leases WHERE expires_at <= ?", (now_text,)
+            )
+            return stuck
 
     async def record_shadow_issue(self, issue: NewShadowIssue) -> None:
         """Record a shadow-mode problem that has no action ID."""
@@ -249,6 +370,48 @@ class SqliteStore:
             )
             rows = await cursor.fetchall()
         return [_event_from_row(row) for row in rows]
+
+    async def _ensure_lease_owner(self, action_id: str, owner: str | None) -> None:
+        if owner is None:
+            return
+        cursor = await self._connection.execute(
+            "SELECT owner FROM oncer_leases WHERE key = ?", (action_id,)
+        )
+        row = await cursor.fetchone()
+        # Expiry alone isn't checked: until someone takes over or recovery runs,
+        # nobody else can have written, so the original owner may still write.
+        if row is None or row["owner"] != owner:
+            raise LeaseLostError(f"{action_id}: lease no longer held by this worker")
+
+    async def _held_by_other(self, key: str, owner: str, now_text: str) -> bool:
+        cursor = await self._connection.execute(
+            "SELECT 1 FROM oncer_leases"
+            " WHERE key = ? AND owner != ? AND expires_at > ?",
+            (key, owner, now_text),
+        )
+        return await cursor.fetchone() is not None
+
+    async def _action_exists(self, action_id: str) -> bool:
+        cursor = await self._connection.execute(
+            "SELECT 1 FROM oncer_actions WHERE action_id = ?", (action_id,)
+        )
+        return await cursor.fetchone() is not None
+
+    async def _recover(self, action_id: str, now: str) -> None:
+        target = next_status(Status.IN_FLIGHT, Trigger.LEASE_EXPIRED)
+        await self._connection.execute(
+            "UPDATE oncer_actions SET status = ?, updated_at = ? WHERE action_id = ?",
+            (target.value, now, action_id),
+        )
+        change = redact(
+            {
+                "from": Status.IN_FLIGHT.value,
+                "to": target.value,
+                "reason": Trigger.LEASE_EXPIRED.value,
+            },
+            (),
+        )
+        await self._insert_event(action_id, EventType.STATUS_CHANGED, change, now)
 
     @asynccontextmanager
     async def _write_transaction(self) -> AsyncIterator[None]:

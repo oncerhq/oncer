@@ -3,6 +3,7 @@
 import re
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import (
     BaseModel,
@@ -42,6 +43,8 @@ class EventType(StrEnum):
     SHADOW_FINDING = "shadow_finding"
     NEEDS_HUMAN = "needs_human"
     PAYLOAD_REPLACED = "payload_replaced"
+    LEASE_LOST = "lease_lost"
+    RESOURCE_BUSY = "resource_busy"
 
 
 class _Model(BaseModel):
@@ -155,6 +158,10 @@ class ListFilter(_Model):
     action_type: str | None = None
     since: datetime | None = None
     limit: int = Field(default=100, ge=1, le=10_000)
+
+
+LeaseOutcome = Literal["acquired", "action_busy", "shared_busy"]
+"""Result of trying to take an action's lease plus its shared-resource leases."""
 
 
 class ShadowIssueType(StrEnum):

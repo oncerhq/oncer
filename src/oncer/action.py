@@ -23,6 +23,7 @@ from oncer.core.spec import (
     BucketFunction,
     ExternalRefFunction,
     KeysFunction,
+    LeaseKeysFunction,
     ProbeFunction,
     Reversibility,
 )
@@ -123,6 +124,9 @@ class ActionOptions(TypedDict, total=False):
     sensitive_fields: Iterable[str]
     store_payload: bool
     auto_retry_after_not_found: int
+    lease_keys: LeaseKeysFunction | None
+    lease_ttl: float
+    lease_wait: float
     store: LedgerStore | None
 
 
@@ -182,6 +186,9 @@ def wrap(function: Callable[..., Any], **options: Unpack[ActionOptions]) -> Acti
         store_payload=options.get("store_payload", False),
         auto_retry_after_not_found=options.get("auto_retry_after_not_found", 1),
         reversibility=options.get("reversibility", "reversible"),
+        lease_keys=options.get("lease_keys"),
+        lease_ttl=options.get("lease_ttl", 30.0),
+        lease_wait=options.get("lease_wait", 10.0),
     )
     mode = options.get("mode")
     return Action(

@@ -27,3 +27,11 @@ class InvalidBusinessKeysError(OncerError):
 
 class UnserialisablePayloadError(OncerError):
     """An action's arguments can't be turned into JSON for hashing."""
+
+
+class LeaseLostError(OncerError):
+    """A worker tried to write after losing its lease; its write was rejected."""
+
+
+class InvalidLeaseKeysError(OncerError):
+    """Declared shared lease keys cannot be used."""
