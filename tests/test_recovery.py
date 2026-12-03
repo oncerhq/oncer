@@ -87,7 +87,7 @@ async def test_failed_startup_sweep_closes_the_store_and_raises(
     closed: list[bool] = []
     close = SqliteStore.close
 
-    async def broken_recover(self: SqliteStore, now: object) -> list[str]:
+    async def broken_recover(self: SqliteStore) -> list[str]:
         raise OSError("disk gone")
 
     async def tracking_close(self: SqliteStore) -> None:

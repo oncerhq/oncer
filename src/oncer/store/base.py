@@ -2,7 +2,6 @@
 
 import builtins
 from collections.abc import Sequence, Set
-from datetime import datetime
 from typing import Protocol, runtime_checkable
 
 from oncer.core.models import (
@@ -27,6 +26,9 @@ class LedgerStore(Protocol):
 
     Fencing: a write that passes `owner` succeeds only if, in the same transaction,
     that owner still holds the action's lease; otherwise LeaseLostError.
+
+    Lease time: each store judges lease expiry by its own clock, never the caller's,
+    so workers on different machines agree on when a lease expires.
     """
 
     async def get_or_create(self, new: NewAction) -> ActionRow:
@@ -95,7 +97,6 @@ class LedgerStore(Protocol):
         action_id: str,
         shared_keys: Sequence[str],
         owner: str,
-        now: datetime,
         ttl: float,
     ) -> LeaseOutcome:
         """Take the action's lease and every shared lease, all or nothing.
@@ -111,7 +112,6 @@ class LedgerStore(Protocol):
         action_id: str,
         shared_keys: Sequence[str],
         owner: str,
-        now: datetime,
         ttl: float,
     ) -> bool:
         """Extend leases `owner` still holds; False (and no change) if any was lost."""
@@ -123,7 +123,7 @@ class LedgerStore(Protocol):
         """Drop the leases `owner` holds; writes `lease_released` for the action."""
         ...
 
-    async def recover_expired(self, now: datetime) -> builtins.list[str]:
+    async def recover_expired(self) -> builtins.list[str]:
         """Move IN_FLIGHT actions with an expired or missing lease to UNKNOWN.
 
         Also deletes expired leases. Returns the recovered action IDs.

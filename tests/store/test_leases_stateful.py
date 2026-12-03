@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TypeVar
 
+from fakes import FakeClock
 from hypothesis import settings
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
@@ -38,7 +39,11 @@ class LeasedWorkers(RuleBasedStateMachine):
         super().__init__()
         self.loop = asyncio.new_event_loop()
         self.directory = Path(tempfile.mkdtemp())
-        self.store = self.run(SqliteStore.open(self.directory / "oncer.db"))
+        self.clock = FakeClock()
+        self.clock.current = START
+        self.store = self.run(
+            SqliteStore.open(self.directory / "oncer.db", clock=self.clock)
+        )
         self.seconds = 0.0
         self.statuses = dict.fromkeys(ACTION_IDS, Status.PENDING)
         self.leases: dict[str, ModelLease] = {}
@@ -56,9 +61,6 @@ class LeasedWorkers(RuleBasedStateMachine):
     def run(self, coroutine: Coroutine[object, object, T]) -> T:
         return self.loop.run_until_complete(coroutine)
 
-    def now(self) -> datetime:
-        return START + timedelta(seconds=self.seconds)
-
     def live_holder(self, action_id: str) -> str | None:
         lease = self.leases.get(action_id)
         return lease.owner if lease and lease.expires > self.seconds else None
@@ -66,12 +68,11 @@ class LeasedWorkers(RuleBasedStateMachine):
     @rule(seconds=st.sampled_from([1.0, 4.0, 9.0, 11.0]))
     def advance(self, seconds: float) -> None:
         self.seconds += seconds
+        self.clock.current = START + timedelta(seconds=self.seconds)
 
     @rule(worker=st.sampled_from(WORKERS), action_id=st.sampled_from(ACTION_IDS))
     def acquire(self, worker: str, action_id: str) -> None:
-        outcome = self.run(
-            self.store.acquire_leases(action_id, (), worker, self.now(), TTL)
-        )
+        outcome = self.run(self.store.acquire_leases(action_id, (), worker, TTL))
         holder = self.live_holder(action_id)
         if holder is not None and holder != worker:
             assert outcome == "action_busy"
@@ -83,9 +84,7 @@ class LeasedWorkers(RuleBasedStateMachine):
 
     @rule(worker=st.sampled_from(WORKERS), action_id=st.sampled_from(ACTION_IDS))
     def renew(self, worker: str, action_id: str) -> None:
-        renewed = self.run(
-            self.store.renew_leases(action_id, (), worker, self.now(), TTL)
-        )
+        renewed = self.run(self.store.renew_leases(action_id, (), worker, TTL))
         lease = self.leases.get(action_id)
         assert renewed == (lease is not None and lease.owner == worker)
         if renewed:
@@ -133,7 +132,7 @@ class LeasedWorkers(RuleBasedStateMachine):
 
     @rule()
     def recover(self) -> None:
-        recovered = self.run(self.store.recover_expired(self.now()))
+        recovered = self.run(self.store.recover_expired())
         expected = [
             action_id
             for action_id in ACTION_IDS

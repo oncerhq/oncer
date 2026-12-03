@@ -28,7 +28,6 @@ class LeaseHold:
     """Leases held for one run, kept alive by a heartbeat until released."""
 
     store: LedgerStore
-    clock: Clock
     action_id: str
     shared_keys: tuple[str, ...]
     owner: str
@@ -60,16 +59,12 @@ class LeaseHold:
 
     async def _renew_until_lost(self) -> None:
         while True:
-            # Real time, not self.clock: the heartbeat must keep pace with the
-            # store's view of expiry, and a test's fake clock must not drive it.
+            # Real time: the heartbeat must keep pace with the store's clock, which
+            # judges expiry, and a test's fake clock must not drive it.
             await asyncio.sleep(self.ttl / 3)
             try:
                 renewed = await self.store.renew_leases(
-                    self.action_id,
-                    self.shared_keys,
-                    self.owner,
-                    self.clock.now(),
-                    self.ttl,
+                    self.action_id, self.shared_keys, self.owner, self.ttl
                 )
             except Exception as error:
                 logger.warning(
@@ -104,11 +99,9 @@ async def acquire(
     started = clock.now()
     backoff = _FIRST_BACKOFF_SECONDS
     while True:
-        outcome = await store.acquire_leases(
-            action_id, shared_keys, owner, clock.now(), ttl
-        )
+        outcome = await store.acquire_leases(action_id, shared_keys, owner, ttl)
         if outcome == "acquired":
-            hold = LeaseHold(store, clock, action_id, shared_keys, owner, ttl)
+            hold = LeaseHold(store, action_id, shared_keys, owner, ttl)
             hold.start_heartbeat()
             return hold
         remaining = wait - (clock.now() - started).total_seconds()

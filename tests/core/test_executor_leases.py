@@ -71,7 +71,7 @@ def raising(error: BaseException) -> object:
 
 
 async def lease_is_free(store: SqliteStore, clock: FakeClock, action_id: str) -> bool:
-    outcome = await store.acquire_leases(action_id, (), "probe-owner", clock.now(), 1)
+    outcome = await store.acquire_leases(action_id, (), "probe-owner", 1)
     if outcome == "acquired":
         await store.release_leases(action_id, (), "probe-owner")
     return outcome == "acquired"
@@ -120,7 +120,7 @@ async def hold_account(store: SqliteStore, clock: FakeClock, owner: str) -> None
         (await _new_row("x@y.z")).model_copy(update={"action_id": "act_other"})
     )
     await store.acquire_leases(
-        other.action_id, (derive_lease_key(ACCOUNT),), owner, clock.now(), 30.0
+        other.action_id, (derive_lease_key(ACCOUNT),), owner, 30.0
     )
 
 
@@ -283,7 +283,7 @@ async def test_corrected_payload_is_not_applied_while_another_worker_holds_it(
     store: SqliteStore, clock: FakeClock
 ) -> None:
     first = await run(store, clock, raising(DefinitiveFailure("bad")))
-    await store.acquire_leases(first.action_id, (), "other", clock.now(), 30.0)
+    await store.acquire_leases(first.action_id, (), "other", 30.0)
     original_hash = (await store.get(first.action_id)).payload_hash
 
     executor = Executor[object](
@@ -300,7 +300,8 @@ async def test_corrected_payload_is_not_applied_while_another_worker_holds_it(
     assert (await store.get(first.action_id)).payload_hash == original_hash
 
 
-async def test_heartbeat_keeps_a_long_call_leased(store: SqliteStore) -> None:
+async def test_heartbeat_keeps_a_long_call_leased(db_path: Path) -> None:
+    store = await SqliteStore.open(db_path)  # real time: the TTL really elapses
     body_runs = 0
 
     async def slow(ctx: Context) -> str:
@@ -315,6 +316,7 @@ async def test_heartbeat_keeps_a_long_call_leased(store: SqliteStore) -> None:
     # Past the TTL: without renewal this second run would take over.
     second = await run(store, SystemClock(), slow, action)
     done = await first
+    await store.close()
 
     assert body_runs == 1
     assert second.agent_message == MESSAGES.in_progress

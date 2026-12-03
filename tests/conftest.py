@@ -20,8 +20,9 @@ def db_path(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-async def store(db_path: Path) -> AsyncIterator[SqliteStore]:
-    opened = await SqliteStore.open(db_path)
+async def store(db_path: Path, clock: FakeClock) -> AsyncIterator[SqliteStore]:
+    """A store whose leases expire by `clock`, so tests move time by hand."""
+    opened = await SqliteStore.open(db_path, clock=clock)
     yield opened
     await opened.close()
 

@@ -7,7 +7,7 @@ import sqlite3
 import time
 from collections.abc import AsyncIterator, Sequence, Set
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -15,6 +15,7 @@ from typing import Self
 import aiosqlite
 from pydantic import JsonValue
 
+from oncer.core.clock import Clock, SystemClock
 from oncer.core.errors import (
     ActionNotFoundError,
     LeaseLostError,
@@ -56,14 +57,19 @@ _WAL_RETRY_INTERVAL_SECONDS = 0.01
 class SqliteStore:
     """Ledger store backed by a single SQLite file."""
 
-    def __init__(self, connection: aiosqlite.Connection) -> None:
+    def __init__(self, connection: aiosqlite.Connection, clock: Clock) -> None:
         self._connection = connection
+        self._clock = clock
         # One connection serves all coroutines; transactions on it must not interleave.
         self._lock = asyncio.Lock()
 
     @classmethod
-    async def open(cls, path: str | Path) -> Self:
-        """Open or create the database at `path` and apply pending migrations."""
+    async def open(cls, path: str | Path, clock: Clock | None = None) -> Self:
+        """Open or create the database at `path` and apply pending migrations.
+
+        `clock` decides lease expiry (default: this machine's clock). SQLite is
+        shared only by processes on one machine, so they all read the same clock.
+        """
         _require_supported_sqlite()
         connection = await aiosqlite.connect(
             path, isolation_level=None, timeout=_BUSY_TIMEOUT_SECONDS
@@ -75,7 +81,7 @@ class SqliteStore:
         except BaseException:
             await connection.close()
             raise
-        return cls(connection)
+        return cls(connection, clock or SystemClock())
 
     async def schema_version(self) -> int:
         """Return the highest applied migration version."""
@@ -219,10 +225,10 @@ class SqliteStore:
         action_id: str,
         shared_keys: Sequence[str],
         owner: str,
-        now: datetime,
         ttl: float,
     ) -> LeaseOutcome:
         """Take the action's lease and every shared lease, all or nothing."""
+        now = self._clock.now()
         now_text = format_timestamp(now)
         expires_at = format_timestamp(now + timedelta(seconds=ttl))
         async with self._write_transaction():
@@ -259,13 +265,12 @@ class SqliteStore:
         action_id: str,
         shared_keys: Sequence[str],
         owner: str,
-        now: datetime,
         ttl: float,
     ) -> bool:
         """Extend leases `owner` still holds; False (and no change) if any was lost."""
         keys = (action_id, *shared_keys)
         marks = ", ".join("?" * len(keys))
-        expires_at = format_timestamp(now + timedelta(seconds=ttl))
+        expires_at = format_timestamp(self._clock.now() + timedelta(seconds=ttl))
         async with self._write_transaction():
             cursor = await self._connection.execute(
                 "SELECT count(*) FROM oncer_leases"
@@ -298,9 +303,9 @@ class SqliteStore:
                     action_id, EventType.LEASE_RELEASED, released, now_timestamp()
                 )
 
-    async def recover_expired(self, now: datetime) -> builtins.list[str]:
+    async def recover_expired(self) -> builtins.list[str]:
         """Move IN_FLIGHT actions with an expired or missing lease to UNKNOWN."""
-        now_text = format_timestamp(now)
+        now_text = format_timestamp(self._clock.now())
         async with self._write_transaction():
             cursor = await self._connection.execute(
                 "SELECT a.action_id FROM oncer_actions a"

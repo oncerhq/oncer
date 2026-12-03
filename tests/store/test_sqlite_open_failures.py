@@ -46,3 +46,26 @@ async def test_gives_up_when_the_database_stays_locked(
 async def test_schema_version_of_an_empty_database_is_0(db_path: Path) -> None:
     async with aiosqlite.connect(db_path) as connection:
         assert await current_schema_version(connection) == 0
+
+
+async def test_retries_enabling_wal_while_another_opener_holds_the_lock(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    execute = aiosqlite.Connection.execute
+    refusals = [0]
+
+    async def busy_once(
+        self: aiosqlite.Connection, sql: str, *args: object
+    ) -> aiosqlite.Cursor:
+        # SQLite can answer this PRAGMA with BUSY without honouring the timeout.
+        if sql == "PRAGMA journal_mode = WAL" and not refusals[0]:
+            refusals[0] += 1
+            busy = sqlite3.OperationalError("database is locked")
+            busy.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            raise busy
+        return await execute(self, sql, *args)
+
+    monkeypatch.setattr(aiosqlite.Connection, "execute", busy_once)
+    store = await SqliteStore.open(db_path)
+    await store.close()
+    assert refusals == [1]
