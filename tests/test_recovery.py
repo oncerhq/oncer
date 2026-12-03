@@ -58,6 +58,7 @@ async def test_startup_sweep_recovers_and_logs_one_line(
 async def test_startup_sweep_is_silent_when_nothing_is_stuck(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    (tmp_path / "q.db").touch()  # an existing ledger: no "created" line
     oncer.configure(store=f"sqlite:///{tmp_path / 'q.db'}")
     caplog.set_level(logging.DEBUG, "oncer")
     await config.current_store()

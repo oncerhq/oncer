@@ -138,6 +138,7 @@ class Executor(Generic[T]):
             probe = await self.spec.run_probe(self.call, await self._context(row))
         except Exception as error:
             # The status never changes on a probe error; the next run probes again.
+            _log_probe_error(row, error)
             await self._event(row, EventType.GUARD_CHECKED, self._error_data(error))
             return self._result(row, Status.UNKNOWN, self.messages.unknown)
         await self._event(row, EventType.GUARD_CHECKED, self._probe_data(probe))
@@ -149,8 +150,7 @@ class Executor(Generic[T]):
         if probe.kind == "ambiguous":
             patch = self._probe_patch(probe)
             row = await self._apply(row, row.status, Trigger.GUARD_AMBIGUOUS, patch)
-            await self._needs_human(row, "guard probe was ambiguous")
-            return self._report(row)
+            return await self._needs_human(row, "guard probe was ambiguous")
         return None
 
     async def _after_success(self, row: ActionRow, value: T) -> OncerResult[T]:
@@ -202,12 +202,12 @@ class Executor(Generic[T]):
         self, row: ActionRow, retries_left: int
     ) -> OncerResult[T]:
         if self.spec.probe is None:
-            await self._needs_human(row, "no probe declared")
-            return self._report(row)
+            return await self._needs_human(row, "no probe declared")
         await self._wait_for_visibility(row)
         try:
             probe = await self.spec.run_probe(self.call, await self._context(row))
         except Exception as error:
+            _log_probe_error(row, error)
             await self._event(row, EventType.PROBE_RUN, self._error_data(error))
             return self._report(row)
         await self._event(row, EventType.PROBE_RUN, self._probe_data(probe))
@@ -219,8 +219,7 @@ class Executor(Generic[T]):
         if probe.kind == "ambiguous":
             patch = self._probe_patch(probe)
             row = await self._apply(row, Status.UNKNOWN, Trigger.PROBE_AMBIGUOUS, patch)
-            await self._needs_human(row, "probe was ambiguous")
-            return self._report(row)
+            return await self._needs_human(row, "probe was ambiguous")
         patch = self._probe_patch(probe, resolved_by="probe")
         row = await self._apply(row, Status.UNKNOWN, Trigger.PROBE_NOT_FOUND, patch)
         if retries_left > 0:
@@ -283,6 +282,7 @@ class Executor(Generic[T]):
         *,
         reason: ResultReason | None = None,
         retryable: bool = False,
+        needs_human: bool = False,
     ) -> OncerResult[T]:
         return OncerResult[T](
             action_id=row.action_id,
@@ -294,11 +294,16 @@ class Executor(Generic[T]):
             attempts=row.attempts,
             reason=reason,
             retryable=retryable,
+            needs_human=needs_human,
             sensitive_fields=self.spec.sensitive_fields,
         )
 
-    async def _needs_human(self, row: ActionRow, reason: str) -> None:
+    async def _needs_human(self, row: ActionRow, reason: str) -> OncerResult[T]:
+        """Record that only a person can settle this UNKNOWN, and say so."""
         await self._event(row, EventType.NEEDS_HUMAN, {"reason": reason})
+        return self._result(
+            row, Status.UNKNOWN, self.messages.needs_human, needs_human=True
+        )
 
     async def _event(self, row: ActionRow, event_type: EventType, data: object) -> None:
         await self.store.append_event(
@@ -350,3 +355,14 @@ class Executor(Generic[T]):
         return to_jsonable_python(
             value, fallback=lambda item: f"<{type(item).__name__}>"
         )
+
+
+def _log_probe_error(row: ActionRow, error: BaseException) -> None:
+    # Type only: exception messages may echo payload values. The redacted message
+    # is in the action's events.
+    logger.warning(
+        "oncer: the probe for %s raised %s (details in its events); the result is"
+        " UNKNOWN and the next run probes again",
+        row.action_id,
+        type(error).__name__,
+    )

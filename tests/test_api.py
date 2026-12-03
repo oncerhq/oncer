@@ -376,6 +376,7 @@ def test_sync_close_never_raises_on_a_closed_or_stopped_loop(
 def test_sync_close_swallows_store_errors_quietly(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    (tmp_path / "e.db").touch()  # an existing ledger: no "created" line
     oncer.configure(store=f"sqlite:///{tmp_path / 'e.db'}")
     oncer.sync.wrap(lambda a: a, type="x.y", keys=lambda a: {"a": a})(1)
 
@@ -391,6 +392,7 @@ def test_sync_close_swallows_store_errors_quietly(
 
 
 def test_async_process_with_a_configured_store_exits(tmp_path: Path) -> None:
+    (tmp_path / "async.db").touch()  # an existing ledger: no "created" line
     script = (
         "import asyncio, oncer\n"
         f"oncer.configure(store='sqlite:///{tmp_path / 'async.db'}')\n"
@@ -410,6 +412,7 @@ def test_async_process_with_a_configured_store_exits(tmp_path: Path) -> None:
 
 
 def test_process_using_sync_calls_exits_quietly(tmp_path: Path) -> None:
+    (tmp_path / "exit.db").touch()  # an existing ledger: no "created" line
     script = (
         "import oncer\n"
         f"oncer.configure(store='sqlite:///{tmp_path / 'exit.db'}')\n"

@@ -195,7 +195,9 @@ async def test_unclear_error_without_probe_stays_unknown_and_needs_human(
     result = await run(store, clock, execute)
 
     assert result.status is Status.UNKNOWN
-    assert result.agent_message == MESSAGES.unknown
+    # Nothing will verify it automatically, so the agent isn't told it will be.
+    assert result.agent_message == MESSAGES.needs_human
+    assert result.needs_human
     assert "needs_human" in await event_types(store, result.action_id)
     assert clock.slept == []
 
@@ -208,6 +210,7 @@ async def test_unknown_action_is_never_executed_again(
     result = await run(store, clock, execute)
     assert execute.calls == 0
     assert result.status is Status.UNKNOWN
+    assert result.needs_human
 
 
 async def test_unclear_error_then_probe_found_commits_after_visibility_delay(
@@ -285,17 +288,25 @@ async def test_ambiguous_probe_leaves_unknown_and_needs_human(
     result = await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
 
     assert result.status is Status.UNKNOWN
+    assert (result.needs_human, result.agent_message) == (True, MESSAGES.needs_human)
     types = await event_types(store, result.action_id)
     assert types[-1] == "needs_human"
 
 
-async def test_probe_error_keeps_unknown_and_records_it(
-    store: SqliteStore, clock: FakeClock
+async def test_probe_error_keeps_unknown_records_it_and_warns(
+    store: SqliteStore, clock: FakeClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     probe = Probe(ProbeResult.not_found(), ConnectionError(f"down {PHONE}"))
     result = await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
 
     assert result.status is Status.UNKNOWN
+    # The next run probes again, so this isn't (yet) a case for a human.
+    assert (result.needs_human, result.agent_message) == (False, MESSAGES.unknown)
+    (warning,) = [r for r in caplog.records if "probe for" in r.getMessage()]
+    assert warning.levelname == "WARNING"
+    assert result.action_id in warning.getMessage()
+    assert "ConnectionError" in warning.getMessage()
+    assert PHONE not in caplog.text
     assert (await store.get(result.action_id)).status is Status.UNKNOWN
     events = await work_events(store, result.action_id)
     assert events[-1].type is EventType.PROBE_RUN
@@ -313,6 +324,34 @@ async def test_probe_returning_wrong_type_counts_as_probe_error(
         "error_type": "TypeError",
         "message": "TypeError: probe must return ProbeResult, got str",
     }
+
+
+async def test_a_probe_without_ctx_is_called_without_it(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    seen: list[object] = []
+
+    def probe(payload: object) -> ProbeResult:
+        seen.append(payload)
+        return ProbeResult.not_found() if len(seen) == 1 else ProbeResult.found("c_1")
+
+    result = await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
+    assert result.status is Status.COMMITTED
+    assert seen == [PAYLOAD, PAYLOAD]
+
+
+async def test_a_probe_with_keyword_only_ctx_gets_the_context(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    contexts: list[Context] = []
+
+    async def probe(payload: object, *, ctx: Context) -> ProbeResult:
+        contexts.append(ctx)
+        return ProbeResult.found("c_1")
+
+    result = await run(store, clock, Recorder(), spec(probe=probe))
+    assert result.status is Status.COMMITTED
+    assert [ctx.action_id for ctx in contexts] == [result.action_id]
 
 
 async def test_guard_found_commits_without_executing(
@@ -337,11 +376,12 @@ async def test_guard_ambiguous_marks_unknown_without_executing(
     )
     assert execute.calls == 0
     assert result.status is Status.UNKNOWN
+    assert result.needs_human
     assert "needs_human" in await event_types(store, result.action_id)
 
 
 async def test_guard_error_reports_unknown_and_leaves_row_pending(
-    store: SqliteStore, clock: FakeClock
+    store: SqliteStore, clock: FakeClock, caplog: pytest.LogCaptureFixture
 ) -> None:
     execute = Recorder()
     result = await run(
@@ -351,6 +391,8 @@ async def test_guard_error_reports_unknown_and_leaves_row_pending(
     assert result.status is Status.UNKNOWN
     assert (await store.get(result.action_id)).status is Status.PENDING
     assert (await event_types(store, result.action_id))[-1] == "guard_checked"
+    assert "raised ConnectionError" in caplog.text
+    assert not result.needs_human
 
 
 async def start_elsewhere(store: SqliteStore, clock: FakeClock, owner: str) -> str:
