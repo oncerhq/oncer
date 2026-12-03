@@ -5,6 +5,9 @@ honestly. Every action returns `COMMITTED`, `FAILED` or `UNKNOWN`, never a guess
 
 Status: pre-release. The API may change before 0.1.
 
+To see it work, run `python -m oncer.demo`. It takes about 30 seconds and nothing
+leaves your machine.
+
 ## Example
 
 ```python
@@ -25,6 +28,8 @@ result.status         # COMMITTED, FAILED or UNKNOWN
 result.agent_message  # what the agent may tell the user
 ```
 
+`await create_contact.run(contact)` does the same and is typed as
+`OncerResult[dict]`; use it when your type checker should know the result type.
 From plain (non-async) code use `create_contact.run_sync(contact)`, or
 `oncer.sync.wrap(function, ...)`.
 
@@ -33,6 +38,25 @@ probe. If the probe finds the record, the action is `COMMITTED`; if it confirms
 nothing was saved, Oncer calls again, up to 3 attempts in all
 (`auto_retry_after_not_found=2`, the default). It never retries without that
 confirmation.
+
+Many systems take a few seconds before a new record shows up in search, so Oncer
+waits `visibility_delay` seconds (default 5) before probing. Set it to at least
+the longest delay you see in the real system; too short, and a probe can miss a
+record that exists. A probe receives the same arguments as the action, plus
+`ctx` if it declares a `ctx` parameter. If a probe raises, Oncer logs a warning,
+reports `UNKNOWN` and probes again on the next run.
+
+The probe is optional. Without one, the business keys still stop repeats and
+races, but an unclear outcome can't be checked automatically: the result is
+`UNKNOWN` with `result.needs_human` set, and the agent is told not to call again.
+The same happens when a probe finds something ambiguous. Once a person has
+checked the real system, settle it:
+
+```python
+await oncer.resolve(action_id, committed=True, by="jay", note="saw it in the CRM")
+```
+
+`committed=False` marks it `FAILED`, so the next run tries again.
 
 ## Mark validation errors as definitive
 
@@ -134,9 +158,11 @@ http://127.0.0.1:8100/login.
 
 ## Storage
 
-Oncer stores its ledger in SQLite by default (`oncer.db` in the working
-directory). That suits one machine. When workers run on several machines, use
-Postgres:
+Oncer stores its ledger in SQLite by default: `oncer.db` in the working
+directory, created on first use with a log line that says where. No
+`configure()` call is needed to start. In production, set `ONCER_STORE` to one
+fixed path or a Postgres URL, so every process shares one ledger. SQLite suits
+one machine. When workers run on several machines, use Postgres:
 
 ```bash
 pip install 'oncer[postgres]'
