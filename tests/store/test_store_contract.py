@@ -1,16 +1,16 @@
 """The LedgerStore contract. Every store backend must pass this whole suite.
 
-Backends are selected by the `ledger` fixture; Postgres joins in M5 and runs only
-when ONCER_TEST_POSTGRES_URL is set.
+Backends are selected by the `ledger` fixture; Postgres runs only when
+ONCER_TEST_POSTGRES_URL is set.
 """
 
 import asyncio
-import os
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from postgres_support import POSTGRES_URL, fresh_schema
 
 from oncer.core.errors import (
     ActionNotFoundError,
@@ -37,26 +37,20 @@ from oncer.store import SqliteStore
 from oncer.store.base import LedgerStore
 
 
-@pytest.fixture(
-    params=[
-        "sqlite",
-        pytest.param(
-            "postgres",
-            marks=pytest.mark.skipif(
-                not os.environ.get("ONCER_TEST_POSTGRES_URL"),
-                reason="set ONCER_TEST_POSTGRES_URL to run against Postgres",
-            ),
-        ),
-    ]
-)
+@pytest.fixture(params=["sqlite", "postgres"])
 async def ledger(
     request: pytest.FixtureRequest, db_path: Path
 ) -> AsyncIterator[LedgerStore]:
-    if request.param == "postgres":
-        pytest.skip("PostgresStore arrives in M5")
-    opened = await SqliteStore.open(db_path)
-    yield opened
-    await opened.close()
+    if request.param == "sqlite":
+        async with await SqliteStore.open(db_path) as sqlite_store:
+            yield sqlite_store
+        return
+    if not POSTGRES_URL:
+        pytest.skip("set ONCER_TEST_POSTGRES_URL to run against Postgres")
+    from oncer.store.postgres import PostgresStore
+
+    async with fresh_schema() as url, await PostgresStore.open(url) as postgres_store:
+        yield postgres_store
 
 
 def new_action(action_id: str = "act_one", **overrides: object) -> NewAction:

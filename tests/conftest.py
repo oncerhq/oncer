@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from fakes import FakeClock
 from hypothesis import settings
+from postgres_support import POSTGRES_URL, fresh_schema
 
 from oncer.store import SqliteStore
 
@@ -37,3 +38,26 @@ def inspector(store: SqliteStore, db_path: Path) -> Iterator[sqlite3.Connection]
 @pytest.fixture
 def clock() -> FakeClock:
     return FakeClock()
+
+
+@pytest.fixture
+async def postgres_url() -> AsyncIterator[str]:
+    """A Postgres store URL backed by a fresh schema (skips without Postgres)."""
+    if not POSTGRES_URL:
+        pytest.skip("set ONCER_TEST_POSTGRES_URL to run against Postgres")
+    async with fresh_schema() as url:
+        yield url
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+async def store_url(
+    request: pytest.FixtureRequest, db_path: Path
+) -> AsyncIterator[str]:
+    """A store URL for each backend; the Postgres one skips without Postgres."""
+    if request.param == "sqlite":
+        yield f"sqlite:///{db_path}"
+        return
+    if not POSTGRES_URL:
+        pytest.skip("set ONCER_TEST_POSTGRES_URL to run against Postgres")
+    async with fresh_schema() as url:
+        yield url

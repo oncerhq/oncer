@@ -3,7 +3,7 @@
 The "external system" is a text file: the action appends one line per effect,
 and the probe looks for that line.
 
-Usage: python process_worker.py DB EFFECTS MODE [MARKER] [GO]
+Usage: python process_worker.py STORE_URL EFFECTS MODE [MARKER] [GO]
 MODE is "normal", "slow", "crash_after_effect" or "crash_before_effect". The crash
 modes write MARKER and then hang, waiting to be killed. With GO, the worker waits
 for that file to exist before calling, so many workers start together.
@@ -20,7 +20,7 @@ EMAIL = "carlos@example.com"
 
 
 def main() -> None:
-    db, effects, mode = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+    store_url, effects, mode = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
     marker = Path(sys.argv[4]) if len(sys.argv) > 4 else None
     go = Path(sys.argv[5]) if len(sys.argv) > 5 else None
 
@@ -46,7 +46,7 @@ def main() -> None:
             hang(marker)
         return email
 
-    oncer.configure(store=f"sqlite:///{db}")
+    oncer.configure(store=store_url)
     action = oncer.wrap(
         create,
         type="crm.create_contact",

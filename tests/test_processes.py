@@ -1,15 +1,19 @@
 """Real processes: a worker killed mid-call, and 20 workers racing on one action."""
 
+import asyncio
 import os
 import signal
-import sqlite3
 import subprocess
 import sys
 import time
-from contextlib import closing
 from pathlib import Path
 
 import pytest
+
+import oncer
+from oncer import config
+from oncer.core.models import ActionRow, ListFilter
+from oncer.core.status import Status
 
 WORKER = Path(__file__).with_name("process_worker.py")
 LEASE_TTL = 1.0
@@ -26,6 +30,16 @@ def start(*args: Path | str) -> subprocess.Popen[str]:
         stderr=subprocess.PIPE,
         text=True,
     )
+
+
+async def stored_actions(store_url: str) -> list[ActionRow]:
+    oncer.configure(store=store_url)
+    try:
+        store = await config.current_store()
+        return await store.list(ListFilter())
+    finally:
+        await config.close_current_store()
+        oncer.configure()
 
 
 def wait_for(path: Path, timeout: float = 30.0) -> None:
@@ -46,35 +60,38 @@ def wait_for(path: Path, timeout: float = 30.0) -> None:
     ],
 )
 def test_killed_worker_is_recovered_and_resolved_without_a_duplicate(
-    tmp_path: Path, crash_mode: str, resolved_by: str, attempts: int
+    tmp_path: Path, store_url: str, crash_mode: str, resolved_by: str, attempts: int
 ) -> None:
-    db, effects, marker = tmp_path / "o.db", tmp_path / "effects.txt", tmp_path / "m"
+    effects, marker = tmp_path / "effects.txt", tmp_path / "m"
 
-    crashing = start(db, effects, crash_mode, marker)
+    crashing = start(store_url, effects, crash_mode, marker)
     wait_for(marker)
     os.kill(crashing.pid, signal.SIGKILL)
     crashing.communicate(timeout=30)
     assert crashing.returncode == -signal.SIGKILL
     time.sleep(LEASE_TTL + 0.3)  # the dead worker's lease expires
 
-    restarted = start(db, effects, "normal")
+    restarted = start(store_url, effects, "normal")
     stdout, stderr = restarted.communicate(timeout=60)
 
     assert restarted.returncode == 0, stderr
     assert stdout.split()[0] == "COMMITTED"
     assert "oncer: recovered 1 stuck action" in stderr
     assert effects.read_text().splitlines() == ["carlos@example.com"]
-    with closing(sqlite3.connect(db)) as connection:
-        row = connection.execute(
-            "SELECT status, resolved_by, attempts FROM oncer_actions"
-        ).fetchone()
-    assert row == ("COMMITTED", resolved_by, attempts)
+    (row,) = asyncio.run(stored_actions(store_url))
+    assert (row.status, row.resolved_by, row.attempts) == (
+        Status.COMMITTED,
+        resolved_by,
+        attempts,
+    )
 
 
-def test_twenty_processes_produce_exactly_one_effect(tmp_path: Path) -> None:
-    db, effects, go = tmp_path / "o.db", tmp_path / "effects.txt", tmp_path / "go"
+def test_twenty_processes_produce_exactly_one_effect(
+    tmp_path: Path, store_url: str
+) -> None:
+    effects, go = tmp_path / "effects.txt", tmp_path / "go"
 
-    workers = [start(db, effects, "slow", "", go) for _ in range(20)]
+    workers = [start(store_url, effects, "slow", "", go) for _ in range(20)]
     time.sleep(1.0)  # let every interpreter start and wait at the barrier
     go.write_text("go")
     outputs = [worker.communicate(timeout=120) for worker in workers]

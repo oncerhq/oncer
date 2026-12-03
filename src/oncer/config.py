@@ -6,12 +6,15 @@ import weakref
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 from oncer.core.models import Mode
 from oncer.core.recovery import recover_store
 from oncer.core.results import AgentMessages
 from oncer.store.base import LedgerStore
+from oncer.store.errors import StoreError
 from oncer.store.sqlite import SqliteStore
+from oncer.store.urls import is_postgres_url, mask_url, split_postgres_url
 
 DEFAULT_STORE_URL = "sqlite:///oncer.db"
 _SQLITE_PREFIX = "sqlite:///"
@@ -22,6 +25,10 @@ class _Settings:
     store: str | LedgerStore | None = None
     mode: Mode | None = None
     messages: AgentMessages = field(default_factory=AgentMessages)
+
+
+class _ClosableStore(LedgerStore, Protocol):
+    async def close(self) -> None: ...
 
 
 _settings = _Settings()
@@ -43,11 +50,12 @@ def configure(
 ) -> None:
     """Set the global store, mode and agent messages. Call it before the first action.
 
-    `store` is a URL (`sqlite:///relative.db`, `sqlite:////absolute.db`) or a store
-    instance. Unset values fall back to ONCER_STORE / ONCER_MODE, then defaults.
+    `store` is a URL (`sqlite:///relative.db`, `sqlite:////absolute.db`,
+    `postgresql://user:password@host/db`) or a store instance. Unset values fall
+    back to ONCER_STORE / ONCER_MODE, then defaults.
     """
     if isinstance(store, str):
-        parse_sqlite_url(store)
+        check_store_url(store)
     _settings.store = store
     _settings.mode = None if mode is None else Mode(mode)
     _settings.messages = agent_messages or AgentMessages()
@@ -101,12 +109,20 @@ async def close_current_store() -> None:
         await closer.aclose()
 
 
+def check_store_url(url: str) -> None:
+    """Raise ValueError unless `url` is a SQLite or Postgres store URL."""
+    if is_postgres_url(url):
+        split_postgres_url(url)
+    else:
+        parse_sqlite_url(url)
+
+
 def parse_sqlite_url(url: str) -> Path:
     """Return the database path in a `sqlite:///...` URL, or raise ValueError."""
     if not url.startswith(_SQLITE_PREFIX) or len(url) == len(_SQLITE_PREFIX):
         raise ValueError(
-            f"unsupported store URL {url!r}; use sqlite:///relative.db"
-            " or sqlite:////absolute/path.db"
+            f"unsupported store URL {mask_url(url)!r}; use sqlite:///relative.db,"
+            " sqlite:////absolute/path.db or postgresql://user@host/database"
         )
     return Path(url[len(_SQLITE_PREFIX) :])
 
@@ -118,7 +134,11 @@ def _store_url() -> str:
 
 
 async def _open(url: str) -> LedgerStore:
-    store = await SqliteStore.open(parse_sqlite_url(url))
+    store: _ClosableStore
+    if is_postgres_url(url):
+        store = await _open_postgres(url)
+    else:
+        store = await SqliteStore.open(parse_sqlite_url(url))
     # The "on startup" recovery sweep: once per process per opened store.
     try:
         await recover_store(store)
@@ -131,12 +151,22 @@ async def _open(url: str) -> LedgerStore:
     return store
 
 
-async def _close_with_loop(store: SqliteStore) -> AsyncGenerator[None, None]:
+async def _open_postgres(url: str) -> _ClosableStore:
+    try:
+        from oncer.store.postgres import PostgresStore
+    except ImportError:
+        raise StoreError(
+            "Postgres support needs the postgres extra: pip install 'oncer[postgres]'"
+        ) from None
+    return await PostgresStore.open(url)
+
+
+async def _close_with_loop(store: _ClosableStore) -> AsyncGenerator[None, None]:
     """Close `store` when its event loop shuts down.
 
     asyncio.run (and asyncio.Runner) finalise unfinished async generators before
-    closing the loop. Without this, aiosqlite's worker thread would keep the
-    process alive after the program's last line.
+    closing the loop. Without this, aiosqlite's worker thread (or Postgres's pool)
+    would keep the process alive after the program's last line.
     """
     try:
         yield

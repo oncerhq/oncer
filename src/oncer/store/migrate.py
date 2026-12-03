@@ -1,4 +1,4 @@
-"""Versioned schema migrations for the SQLite ledger."""
+"""Versioned schema migrations: shared loading and checks, plus the SQLite runner."""
 
 import re
 import sqlite3
@@ -66,6 +66,16 @@ def load_sqlite_migrations() -> list[Migration]:
     return load_migrations(sqlite_migrations_directory())
 
 
+def postgres_migrations_directory() -> Traversable:
+    """Return the packaged directory holding the Postgres migration files."""
+    return files("oncer.store") / "migrations" / "postgres"
+
+
+def load_postgres_migrations() -> list[Migration]:
+    """Load the Postgres migrations bundled with the package."""
+    return load_migrations(postgres_migrations_directory())
+
+
 def split_sql_statements(sql: str) -> list[str]:
     """Split a migration script into single statements, keeping trigger bodies whole."""
     statements: list[str] = []
@@ -98,7 +108,7 @@ async def apply_migrations(
     try:
         await connection.execute(_CREATE_MIGRATIONS_TABLE)
         applied = await _applied_versions(connection)
-        _reject_unknown_versions(applied, migrations)
+        reject_unknown_versions(applied, migrations)
         for migration in migrations:
             if migration.version not in applied:
                 await _apply_one(connection, migration)
@@ -129,9 +139,8 @@ async def _applied_versions(connection: aiosqlite.Connection) -> set[int]:
     return {int(row[0]) for row in await cursor.fetchall()}
 
 
-def _reject_unknown_versions(
-    applied: set[int], migrations: Sequence[Migration]
-) -> None:
+def reject_unknown_versions(applied: set[int], migrations: Sequence[Migration]) -> None:
+    """Raise MigrationError if the database has versions this Oncer doesn't know."""
     unknown = applied - {migration.version for migration in migrations}
     if unknown:
         raise MigrationError(
