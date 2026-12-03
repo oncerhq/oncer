@@ -4,7 +4,7 @@ import logging
 import sqlite3
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 import oncer
 from oncer import config
-from oncer.store import SqliteStore
+from oncer.store import SqliteStore, StoreError
 
 PHONE = "+5511999990000"
 
@@ -99,9 +99,16 @@ async def test_ctx_is_injected_and_hidden_from_the_signature(
         await action("o_1", ctx=None)
 
 
-async def test_callers_losing_to_a_running_action_get_the_in_progress_message(
-    store: SqliteStore,
-) -> None:
+@pytest.fixture
+async def configured_store(store_url: str) -> AsyncIterator[None]:
+    """Configure each backend's store by URL, as an application would."""
+    oncer.configure(store=store_url)
+    yield
+    await config.close_current_store()
+
+
+@pytest.mark.usefixtures("configured_store")
+async def test_callers_losing_to_a_running_action_get_the_in_progress_message() -> None:
     body_runs = 0
     started = asyncio.Event()
     release = asyncio.Event()
@@ -113,9 +120,7 @@ async def test_callers_losing_to_a_running_action_get_the_in_progress_message(
         await release.wait()
         return "ok"
 
-    action = oncer.wrap(
-        create, type="crm.create", keys=lambda email: {"e": email}, store=store
-    )
+    action = oncer.wrap(create, type="crm.create", keys=lambda email: {"e": email})
     winner = asyncio.create_task(action("a@b.c"))
     await started.wait()
 
@@ -133,7 +138,8 @@ async def test_callers_losing_to_a_running_action_get_the_in_progress_message(
     assert won.status is oncer.Status.COMMITTED
 
 
-async def test_twenty_simultaneous_calls_run_the_body_once(store: SqliteStore) -> None:
+@pytest.mark.usefixtures("configured_store")
+async def test_twenty_simultaneous_calls_run_the_body_once() -> None:
     body_runs = 0
 
     async def create(email: str) -> str:
@@ -142,9 +148,7 @@ async def test_twenty_simultaneous_calls_run_the_body_once(store: SqliteStore) -
         await asyncio.sleep(0.01)
         return "ok"
 
-    action = oncer.wrap(
-        create, type="crm.create", keys=lambda email: {"e": email}, store=store
-    )
+    action = oncer.wrap(create, type="crm.create", keys=lambda email: {"e": email})
     results = await asyncio.gather(*(action("a@b.c") for _ in range(20)))
 
     assert body_runs == 1
@@ -239,10 +243,46 @@ def test_sqlite_urls(url: str, path: Path) -> None:
     assert config.parse_sqlite_url(url) == path
 
 
-@pytest.mark.parametrize("url", ["postgres://x", "sqlite:///", "oncer.db"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "mysql://x",
+        "sqlite:///",
+        "oncer.db",
+        "postgresql://h/db?prepared_statements=sometimes",
+    ],
+)
 def test_bad_store_urls_are_rejected(url: str) -> None:
     with pytest.raises(ValueError):
         oncer.configure(store=url)
+
+
+def test_rejected_store_urls_never_echo_the_password() -> None:
+    with pytest.raises(ValueError) as raised:
+        oncer.configure(store="mysql://jay:hunter2@db.example.com/app")
+    assert "hunter2" not in str(raised.value)
+    assert "jay:***@db.example.com" in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://jay@localhost/oncer",
+        "postgres://jay:pw@db.example.com:6543/app?prepared_statements=false",
+    ],
+)
+def test_postgres_urls_are_accepted_without_connecting(url: str) -> None:
+    oncer.configure(store=url)
+
+
+async def test_postgres_without_the_extra_says_what_to_install(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # None in sys.modules makes `import oncer.store.postgres` raise ImportError.
+    monkeypatch.setitem(sys.modules, "oncer.store.postgres", None)
+    oncer.configure(store="postgresql://jay@localhost/oncer")
+    with pytest.raises(StoreError, match=r"pip install 'oncer\[postgres\]'"):
+        await config.current_store()
 
 
 async def test_configured_url_store_is_opened_once_per_loop(tmp_path: Path) -> None:
