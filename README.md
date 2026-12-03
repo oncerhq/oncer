@@ -169,6 +169,33 @@ only.
 - Calling an already `COMMITTED` action again doesn't call the system again. It
   returns `value=None` plus the stored `external_ref` and `evidence`.
 
+## Benchmark
+
+The benchmark runs the same create call two ways against the bundled demo CRM, which
+has no idempotency support: a plain retry loop (up to 3 attempts, retrying timeouts,
+lost connections and 5xx), and the same call wrapped by Oncer with a search probe.
+It counts what actually exists in the CRM, not what each runner believes.
+
+Across 8 scenarios × 100 runs (20% of calls faulted, excluding the misconfigured-wait row): naive retries created 601 duplicates, 1 lost action and 2 wrong reports; Oncer created 0 duplicates, 1 lost action and 0 wrong reports, and flagged 0 outcomes for a human.
+
+| Scenario | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
+|:---|---:|---:|
+| Agent repeats the call after success | 100 / 0 | 0 / 0 / 0 |
+| 5 agents race on one action | 400 / 0 | 0 / 0 / 0 |
+| Response lost after save | 24 / 0 | 0 / 0 / 0 |
+| Error returned after save | 22 / 0 | 0 / 0 / 0 |
+| Save slower than timeout | 30 / 0 | 0 / 0 / 0 |
+| Request lost before save | 0 / 1 | 0 / 1 / 0 |
+| Crash mid-call, then restart | 9 / 0 | 0 / 0 / 0 |
+| Search lags behind saves | 16 / 0 | 0 / 0 / 0 |
+| Misconfigured: search wait shorter than the system's delay | 16 / 0 | 13 / 0 / 0 |
+
+"Lost" means the run ended with no record; Oncer reported every one of its lost runs
+to the agent as `FAILED`. The last row is deliberately misconfigured: Oncer's search
+wait is shorter than the CRM's delay, so a probe can miss a record that exists. The
+full table, the definitions and how to reproduce it are in
+[docs/benchmark.md](docs/benchmark.md).
+
 ## License
 
 Apache-2.0

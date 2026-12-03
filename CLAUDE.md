@@ -18,11 +18,11 @@ The full spec is in `docs/BUILD_PLAN.md`. Read it before starting any milestone.
 - Install: `uv sync --all-extras`
 - Lint and format: `uv run ruff check . && uv run ruff format --check .`
 - Type check: `uv run mypy src apps` (strict)
-- Test: `uv run pytest`
+- Test: `uv run pytest` (skips the slow benchmark tests; `uv run pytest --run-slow` runs everything, as CI does)
 - Test with Postgres too: `ONCER_TEST_POSTGRES_URL=postgresql://localhost/oncer_test uv run pytest` (Postgres tests are skipped without it; CI always sets it)
 - Browser tests need Chromium once: `uv run playwright install chromium` (they're skipped without it)
 - Demo CRM: `uv run python -m apps.demo_crm` (http://127.0.0.1:8100, login demo/demo)
-- Benchmark (offline): `uv run bench`
+- Benchmark (offline): `uv run python -m apps.bench` (`--browser` drives the UI; needs Chromium)
 
 Keep this list up to date when adding scripts.
 
