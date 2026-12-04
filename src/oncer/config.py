@@ -139,7 +139,7 @@ def _store_url() -> str:
 async def _open(url: str) -> LedgerStore:
     store: _ClosableStore
     if is_postgres_url(url):
-        store = await _open_postgres(url)
+        store = await open_postgres_store(url)
     else:
         path = parse_sqlite_url(url)
         is_new = not await asyncio.to_thread(path.exists)
@@ -165,7 +165,8 @@ async def _open(url: str) -> LedgerStore:
     return store
 
 
-async def _open_postgres(url: str) -> _ClosableStore:
+async def open_postgres_store(url: str) -> _ClosableStore:
+    """Open a Postgres store, or explain which extra to install."""
     try:
         from oncer.store.postgres import PostgresStore
     except ImportError:

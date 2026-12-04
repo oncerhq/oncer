@@ -429,3 +429,21 @@ def test_process_using_sync_calls_exits_quietly(tmp_path: Path) -> None:
     assert (done.returncode, done.stdout, done.stderr) == (0, "COMMITTED\n", "")
     # SQLite removes the WAL file when the last connection closes cleanly.
     assert not (tmp_path / "exit.db-wal").exists()
+
+
+def test_declared_actions_are_found_by_type_while_they_exist() -> None:
+    import gc
+
+    from oncer.action import declared_actions
+
+    def save(a: int) -> int:
+        return a
+
+    first = oncer.wrap(save, type="test.registry.one", keys=lambda a: {"a": a})
+    assert declared_actions("test.registry.one") == [first]
+    second = oncer.wrap(save, type="test.registry.one", keys=lambda a: {"a": a})
+    assert declared_actions("test.registry.one") == [first, second]
+    del first, second
+    gc.collect()
+    assert declared_actions("test.registry.one") == []
+    assert declared_actions("test.registry.never") == []

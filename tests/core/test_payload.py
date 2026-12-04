@@ -6,7 +6,12 @@ from pydantic import BaseModel
 
 from oncer.core.context import Context
 from oncer.core.errors import UnserialisablePayloadError
-from oncer.core.payload import bind_call, call_signature, takes_context
+from oncer.core.payload import (
+    bind_call,
+    call_signature,
+    rebuild_call,
+    takes_context,
+)
 
 
 class Contact(BaseModel):
@@ -66,3 +71,47 @@ def test_positional_only_ctx_is_rejected() -> None:
 
     with pytest.raises(TypeError):
         takes_context(bad)
+
+
+def test_rebuild_call_turns_a_stored_payload_back_into_typed_arguments() -> None:
+    original = bind_call(
+        call_signature(create), (Contact(email="a@b.c"), Note("hi")), {}
+    )
+    rebuilt = rebuild_call(create, original.payload)  # type: ignore[arg-type]
+    assert rebuilt.payload == original.payload
+    assert rebuilt.args == (Contact(email="a@b.c"), Note("hi"), None)
+
+
+def every_kind(
+    a: int, /, b: str, *rest: int, c: bool = False, **extra: float
+) -> None: ...
+
+
+def test_rebuild_call_handles_every_parameter_kind() -> None:
+    stored = {"a": "1", "b": "x", "rest": [2, "3"], "c": True, "extra": {"z": "1.5"}}
+    call = rebuild_call(every_kind, stored)
+    assert call.args == (1, "x", 2, 3)
+    assert call.kwargs == {"c": True, "z": 1.5}
+
+
+def test_rebuild_call_skips_ctx_and_refuses_payloads_that_no_longer_fit() -> None:
+    def with_ctx(contact: Contact, ctx: Context) -> None: ...
+
+    assert rebuild_call(with_ctx, {"contact": {"email": "a@b.c"}}).args == (
+        Contact(email="a@b.c"),
+    )
+    with pytest.raises(ValueError):  # pydantic's ValidationError
+        rebuild_call(with_ctx, {"contact": {"name": "no email"}})
+    with pytest.raises(TypeError):
+        rebuild_call(with_ctx, {})
+    with pytest.raises(TypeError, match="not a list"):
+        rebuild_call(every_kind, {"a": 1, "b": "x", "rest": "oops"})
+    with pytest.raises(TypeError, match="not a mapping"):
+        rebuild_call(every_kind, {"a": 1, "b": "x", "extra": [1]})
+
+
+def test_rebuild_call_lets_a_missing_parameter_take_its_default() -> None:
+    def defaults(a: int, b: int = 1, c: int = 2) -> None: ...
+
+    call = rebuild_call(defaults, {"a": 5, "c": 7})
+    assert (call.args, call.kwargs) == ((5, 1, 7), {})

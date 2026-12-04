@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import inspect
+import weakref
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any, Generic, Required, TypedDict, TypeVar, cast, overload
 
@@ -44,6 +45,7 @@ class Action(Generic[R]):
     # Copied from the wrapped function by functools.update_wrapper.
     __name__: str
     __qualname__: str
+    __wrapped__: Callable[..., object]
 
     def __init__(
         self,
@@ -59,6 +61,7 @@ class Action(Generic[R]):
         self._takes_context = takes_context(function)
         self._signature = call_signature(function)
         functools.update_wrapper(self, function)
+        _register(self)
 
     @property
     def spec(self) -> ActionSpec:
@@ -129,6 +132,26 @@ class Action(Generic[R]):
                 outcome = await outcome
         # The overloads of wrap() tie R to the function's (awaited) return type.
         return cast(R, outcome)
+
+
+# Weak, so actions made in a loop or a test don't live forever. `oncer shadow-report
+# --probe` imports the user's modules and finds each action's probe here.
+# Any: the registry holds actions of every return type.
+_declared: dict[str, list["weakref.ref[Action[Any]]"]] = {}
+
+
+def _register(action: "Action[Any]") -> None:
+    # Any: see _declared.
+    refs = _declared.setdefault(action.spec.action_type, [])
+    refs[:] = [ref for ref in refs if ref() is not None]
+    refs.append(weakref.ref(action))
+
+
+def declared_actions(action_type: str) -> list["Action[Any]"]:
+    """Live actions declared with `action_type`, in declaration order."""
+    # Any: see _declared.
+    refs = _declared.get(action_type, [])
+    return [action for ref in refs if (action := ref()) is not None]
 
 
 class ActionOptions(TypedDict, total=False):
