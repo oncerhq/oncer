@@ -26,6 +26,7 @@ from oncer.core.models import (
     ActionEvent,
     ActionPatch,
     ActionRow,
+    EventFilter,
     EventType,
     LeaseOutcome,
     ListFilter,
@@ -372,6 +373,25 @@ class SqliteStore:
             cursor = await self._connection.execute(
                 "SELECT * FROM oncer_events WHERE action_id = ? ORDER BY id",
                 (action_id,),
+            )
+            rows = await cursor.fetchall()
+        return [_event_from_row(row) for row in rows]
+
+    async def find_events(self, filter: EventFilter) -> builtins.list[ActionEvent]:
+        """Return events of any action matching `filter`, oldest first."""
+        conditions: builtins.list[str] = []
+        values: builtins.list[str | int] = []
+        if filter.since is not None:
+            conditions.append("at >= ?")
+            values.append(format_timestamp(filter.since))
+        if filter.types:
+            conditions.append(f"type IN ({', '.join('?' * len(filter.types))})")
+            values.extend(event_type.value for event_type in filter.types)
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        async with self._lock:
+            cursor = await self._connection.execute(
+                f"SELECT * FROM oncer_events{where} ORDER BY id LIMIT ?",
+                (*values, filter.limit),
             )
             rows = await cursor.fetchall()
         return [_event_from_row(row) for row in rows]

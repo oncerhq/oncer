@@ -164,6 +164,15 @@ LeaseOutcome = Literal["acquired", "action_busy", "shared_busy"]
 """Result of trying to take an action's lease plus its shared-resource leases."""
 
 
+class EventFilter(_Model):
+    """Which events `LedgerStore.find_events` returns, oldest first, across actions."""
+
+    since: datetime | None = None
+    types: tuple[EventType, ...] = ()
+    """Empty means every type."""
+    limit: int = Field(default=10_000, ge=1, le=1_000_000)
+
+
 class ShadowIssueType(StrEnum):
     """Shadow-mode problems that happen before an action ID exists."""
 

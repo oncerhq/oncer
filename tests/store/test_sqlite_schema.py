@@ -114,6 +114,7 @@ def test_creates_expected_indexes_and_triggers(inspector: sqlite3.Connection) ->
         "oncer_actions_connector_idx",
         "oncer_actions_created_at_idx",
         "oncer_events_action_id_idx",
+        "oncer_events_at_idx",
         "oncer_leases_expires_at_idx",
         "oncer_shadow_issues_at_idx",
     }

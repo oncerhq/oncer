@@ -46,13 +46,13 @@ def new_action(action_id: str) -> NewAction:
 
 async def test_open_applies_migrations_once(postgres_url: str) -> None:
     async with await PostgresStore.open(postgres_url) as store:
-        assert await store.schema_version() == 2
+        assert await store.schema_version() == 3
     async with await PostgresStore.open(postgres_url) as store:
-        assert await store.schema_version() == 2
+        assert await store.schema_version() == 3
     rows = await run_sql(
         postgres_url, "SELECT version, name FROM oncer_schema_migrations ORDER BY 1"
     )
-    assert rows == [(1, "initial"), (2, "shadow_issues")]
+    assert rows == [(1, "initial"), (2, "shadow_issues"), (3, "events_at_index")]
 
 
 async def test_concurrent_openers_apply_migrations_exactly_once(
@@ -62,7 +62,7 @@ async def test_concurrent_openers_apply_migrations_exactly_once(
     for store in stores:
         await store.close()
     rows = await run_sql(postgres_url, "SELECT count(*) FROM oncer_schema_migrations")
-    assert rows == [(2,)]
+    assert rows == [(3,)]
 
 
 async def test_refuses_a_database_from_a_newer_oncer(postgres_url: str) -> None:
