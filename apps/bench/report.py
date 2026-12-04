@@ -52,6 +52,8 @@ class Metrics:
     resolved_by_probe: int | None
     left_unknown: int | None
     told_in_progress: int | None
+    unplanned_timeouts: int = 0
+    """Timeouts in scenarios that inject no timing fault; must be 0 to publish."""
 
 
 @dataclass(frozen=True)
@@ -95,7 +97,25 @@ def summarize(runner: Runner, outcomes: Sequence[RunOutcome]) -> Metrics:
         told_in_progress=(
             sum(outcome.told_in_progress for outcome in outcomes) if oncer else None
         ),
+        unplanned_timeouts=sum(outcome.unplanned_timeouts for outcome in outcomes),
     )
+
+
+def warnings(rows: Sequence[Row]) -> list[str]:
+    """What makes these numbers unfit to publish: faults nobody chose to inject."""
+    affected = [row for row in rows if row.metrics.unplanned_timeouts]
+    if not affected:
+        return []
+    where = "; ".join(
+        f"{row.scenario.label} ({row.runner}): "
+        f"{_plural(row.metrics.unplanned_timeouts, 'timeout')}"
+        for row in affected
+    )
+    return [
+        "WARNING: calls timed out in scenarios that inject no timing fault, so"
+        f" these rows include faults nobody chose: {where}. The machine was"
+        " probably too busy; don't publish these numbers, run again."
+    ]
 
 
 def _cells(row: Row) -> list[str]:
@@ -221,7 +241,9 @@ def terminal_table(rows: Sequence[Row], heading: str) -> str:
             body.append("")
         body.append(line(cells))
     extra = [f"Note: {note}" for note in notes(rows)]
-    return "\n".join([heading, "", *body, "", *extra, *_definition_lines()]).rstrip()
+    alarms = warnings(rows)
+    top = [heading, "", *alarms, *([""] if alarms else [])]
+    return "\n".join([*top, *body, "", *extra, *_definition_lines()]).rstrip()
 
 
 def _definition_lines() -> list[str]:
@@ -252,6 +274,7 @@ def results_markdown(
             "",
             summary_line,
             "",
+            *(f"**{alarm}**\n" for alarm in warnings(rows)),
             "## Summary table (for the README)",
             "",
             compact_table(rows),
@@ -270,6 +293,7 @@ def results_json(
     document = {
         "settings": settings,
         "environment": environment,
+        "warnings": warnings(rows),
         "rows": [
             {
                 "scenario": row.scenario.name,

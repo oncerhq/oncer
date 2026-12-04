@@ -1,14 +1,16 @@
 """How a runner talks to the demo CRM: over its JSON API, or through its UI."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections import Counter
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from typing import Protocol
 from urllib.parse import quote, urlencode
 
 import httpx
 from playwright.async_api import Browser, BrowserContext, async_playwright
 from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from apps.demo_crm.client import (
     NewOpportunity,
@@ -27,6 +29,9 @@ from oncer.core.failures import ErrorClass
 
 API_RESPONSE_TIMEOUT = 0.5
 BROWSER_RESPONSE_TIMEOUT = 2.0
+PATIENT_TIMEOUT = 5.0
+"""The client timeout where a scenario injects no timing fault: a slow machine
+must not turn into a timeout nobody chose."""
 
 
 class Driver(Protocol):
@@ -34,9 +39,15 @@ class Driver(Protocol):
 
     name: str
     response_timeout: float
-    """How long a create waits for the CRM's answer before giving up, in seconds."""
+    """The short client timeout, in seconds; fault delays are multiples of it."""
     call_errors: tuple[type[BaseException], ...]
     """Errors a failed create raises; anything else is a bug in the benchmark."""
+    timeouts: Counter[str]
+    """Calls that timed out, by email, since the counter was last cleared."""
+
+    def use_timeout(self, seconds: float) -> None:
+        """How long calls wait for the CRM from now on."""
+        ...
 
     async def create(
         self, opportunity: NewOpportunity, faults: Mapping[str, str]
@@ -67,6 +78,7 @@ class ApiDriver:
         self, base_url: str, response_timeout: float = API_RESPONSE_TIMEOUT
     ) -> None:
         self.response_timeout = response_timeout
+        self.timeouts: Counter[str] = Counter()
         self._http = httpx.AsyncClient(
             base_url=base_url,
             timeout=response_timeout,
@@ -74,13 +86,26 @@ class ApiDriver:
             limits=httpx.Limits(max_connections=None, max_keepalive_connections=50),
         )
 
+    def use_timeout(self, seconds: float) -> None:
+        self._http.timeout = httpx.Timeout(seconds)
+
     async def create(
         self, opportunity: NewOpportunity, faults: Mapping[str, str]
     ) -> str:
-        return str(await create_opportunity(self._http, opportunity, faults))
+        with self._counting_timeouts(opportunity.email):
+            return str(await create_opportunity(self._http, opportunity, faults))
 
     async def find(self, email: str) -> ProbeResult:
-        return await find_opportunity(self._http, email)
+        with self._counting_timeouts(email):
+            return await find_opportunity(self._http, email)
+
+    @contextmanager
+    def _counting_timeouts(self, email: str) -> Iterator[None]:
+        try:
+            yield
+        except httpx.TimeoutException:
+            self.timeouts[email] += 1
+            raise
 
     def classify(self, error: BaseException) -> ErrorClass | None:
         return classify_api_error(error)
@@ -132,6 +157,8 @@ class BrowserDriver:
         response_timeout: float = BROWSER_RESPONSE_TIMEOUT,
     ) -> None:
         self.response_timeout = response_timeout
+        self.timeouts: Counter[str] = Counter()
+        self._call_timeout = response_timeout
         self.call_errors: tuple[type[BaseException], ...] = (
             DefinitiveFailure,
             SubmitOutcomeUnknown,
@@ -140,6 +167,18 @@ class BrowserDriver:
         self._sessions: asyncio.Queue[BrowserContext] = asyncio.Queue()
         for context in contexts:
             self._sessions.put_nowait(context)
+
+    def use_timeout(self, seconds: float) -> None:
+        self._call_timeout = seconds
+
+    @contextmanager
+    def _counting_timeouts(self, email: str) -> Iterator[None]:
+        try:
+            yield
+        except (SubmitOutcomeUnknown, PlaywrightTimeoutError):
+            # SubmitOutcomeUnknown: no confirmation appeared within the timeout.
+            self.timeouts[email] += 1
+            raise
 
     @asynccontextmanager
     async def _session(self) -> AsyncIterator[BrowserContext]:
@@ -156,32 +195,34 @@ class BrowserDriver:
         async with self._session() as context:
             page = await context.new_page()
             try:
-                return await submit_form(
-                    page,
-                    url=f"/opportunities/new{query}",
-                    fields={
-                        "#name": opportunity.name,
-                        "#email": opportunity.email,
-                        "#phone": opportunity.phone,
-                    },
-                    submit="button[type=submit]",
-                    confirmed="#saved-id",
-                    rejected=".form-error",
-                    step_timeout=self.response_timeout,
-                )
+                with self._counting_timeouts(opportunity.email):
+                    return await submit_form(
+                        page,
+                        url=f"/opportunities/new{query}",
+                        fields={
+                            "#name": opportunity.name,
+                            "#email": opportunity.email,
+                            "#phone": opportunity.phone,
+                        },
+                        submit="button[type=submit]",
+                        confirmed="#saved-id",
+                        rejected=".form-error",
+                        step_timeout=self._call_timeout,
+                    )
             finally:
                 await page.close()
 
     async def find(self, email: str) -> ProbeResult:
         async with self._session() as context:
-            return await search_probe(
-                context,
-                url=f"/opportunities?email={quote(email)}",
-                rows="table.results tr.result",
-                ready="table.results",
-                external_ref=lambda row: row.get_attribute("data-id"),
-                step_timeout=self.response_timeout,
-            )
+            with self._counting_timeouts(email):
+                return await search_probe(
+                    context,
+                    url=f"/opportunities?email={quote(email)}",
+                    rows="table.results tr.result",
+                    ready="table.results",
+                    external_ref=lambda row: row.get_attribute("data-id"),
+                    step_timeout=self._call_timeout,
+                )
 
     def classify(self, error: BaseException) -> ErrorClass | None:
         return classify_browser_error(error)

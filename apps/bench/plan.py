@@ -11,6 +11,10 @@ ScenarioKind = Literal["fault", "repeat", "race", "crash"]
 CrashPoint = Literal["before_request", "after_save"]
 
 RACING_AGENTS = 5
+TIMING_FAULTS: frozenset[SaveFault] = frozenset(
+    {"drop_response", "slow_save", "drop_before_save"}
+)
+"""Faults that work by making the client wait past its timeout."""
 
 
 @dataclass(frozen=True)
@@ -29,6 +33,11 @@ class Scenario:
     oncer_visibility: float = 0.0
     misconfigured: bool = False
     """Oncer deliberately set up wrong; left out of the summary line."""
+
+    @property
+    def timing_fault(self) -> bool:
+        """Whether this scenario's fault relies on the client's short timeout."""
+        return self.fault in TIMING_FAULTS
 
 
 # Table order: the no-fault rows first, the misconfigured row last.
