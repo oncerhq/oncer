@@ -259,3 +259,18 @@ def test_error_message_stays_readable_after_masking() -> None:
     known = sensitive_values({"name": "Ann", "email": "ann@example.com"}, ["email"])
     masked = redact_text("Annotation failed for ann@example.com", known).value
     assert masked == f"Annotation failed for {REDACTED}"
+
+
+def test_empty_sensitive_values_are_kept_and_real_ones_hidden() -> None:
+    data = {
+        "phone": "",
+        "notes": None,
+        "password": "",
+        "contact": {"phone": "+55 11 99999-0000", "notes": "private"},
+    }
+    assert redact(data, ["phone", "notes"]).value == {
+        "phone": "",
+        "notes": None,
+        "password": "",
+        "contact": {"phone": REDACTED, "notes": REDACTED},
+    }

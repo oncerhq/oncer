@@ -150,7 +150,9 @@ def _redact_entry(
     key: str, value: object, parent: tuple[str, ...], rules: _FieldRules
 ) -> JsonValue:
     path = (*parent, key)
-    if _is_sensitive_entry(key, path, rules):
+    # An empty value hides nothing, and keeping it lets probes and readers tell
+    # "no phone given" from "a phone we hid".
+    if _is_sensitive_entry(key, path, rules) and value not in (None, ""):
         return REDACTED
     return _redact_value(value, path, rules)
 
