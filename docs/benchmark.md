@@ -28,6 +28,13 @@ plan shared by both runners decides which calls, so the same `--seed` gives the 
 table. Output goes to `bench-results/`: `results.md` (the tables below) and
 `results.json` (every run, the settings, versions and git commit).
 
+The client waits 0.5s for the CRM (2s with `--browser`) only in the scenarios whose
+fault is a timeout: response lost after save, save slower than timeout, and request
+lost before save. Everywhere else it waits 5s, so a busy machine doesn't add
+timeouts nobody chose. If a call times out in one of those scenarios anyway, the
+output starts with a warning naming the rows, and the numbers shouldn't be
+published.
+
 ## Scenarios
 
 - **Agent repeats the call after success:** no faults; the agent calls the tool

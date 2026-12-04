@@ -16,6 +16,7 @@ import oncer
 from apps.bench.drivers import (
     API_RESPONSE_TIMEOUT,
     BROWSER_RESPONSE_TIMEOUT,
+    PATIENT_TIMEOUT,
     Driver,
     api_driver,
     browser_driver,
@@ -41,6 +42,8 @@ class BenchSettings:
     out: Path
     response_timeout: float | None = None
     """Override the driver's response timeout (tests use a short one)."""
+    patient_timeout: float = PATIENT_TIMEOUT
+    """The client timeout where no timing fault is injected (tests may shorten it)."""
 
     @property
     def driver_name(self) -> str:
@@ -86,6 +89,7 @@ async def run_bench(settings: BenchSettings) -> list[Row]:
                 runs=settings.runs,
                 concurrency=settings.concurrency,
                 ledger_dir=ledger_dir,
+                patient_timeout=settings.patient_timeout,
             )
             for scenario in settings.selected():
                 for runner in RUNNERS:
