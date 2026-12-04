@@ -1,65 +1,140 @@
-"""An action's event log as readable lines (the demo now; `oncer timeline` later)."""
+"""An action's event log as plain sentences (the demo and `oncer timeline`)."""
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 
 from oncer.core.models import ActionEvent
 
-# Lease bookkeeping a reader doesn't need: who owned it, until when.
-_HIDDEN_KEYS = frozenset({"owner", "expires_at", "shared_keys"})
+_FINDINGS = {
+    "would_block_duplicate": "would have blocked this call: the action already "
+    "succeeded",
+    "probe_found_existing": "the probe found the record before the call",
+    "probe_ambiguous": "the probe found more than one matching record",
+    "would_mark_unknown": "would have marked the outcome UNKNOWN",
+    "would_resolve_unknown_instead_of_executing": "would have checked the earlier "
+    "unclear outcome instead of calling again",
+    "would_report_in_progress": "would have reported the action as already in "
+    "progress (another call was running it)",
+    "would_wait_for_lease": "would have waited for a busy shared resource",
+    "would_raise_payload_conflict": "would have refused: same action, different "
+    "payload",
+    "guard_probe_failed": "the check before acting raised an error",
+}
+_CLASSIFICATIONS = {"ambiguous": "outcome unclear", "definitive": "rejected"}
 
 
 def format_timeline(events: Sequence[ActionEvent]) -> list[str]:
-    """One line per event: seconds since the first event, the event, its details.
+    """One line per event: seconds since the first event, then what happened.
 
     Event data is already redacted when stored, so the lines are safe to print.
     """
     if not events:
         return []
     start = events[0].at
-    width = max(len(event.type_name) for event in events)
     lines = []
     for event in events:
-        offset = (event.at - start).total_seconds()
-        detail = _detail(event.type_name, event.data)
-        elapsed = f"+{offset:.2f}s"
-        lines.append(f"{elapsed:>8}  {event.type_name:<{width}}  {detail}".rstrip())
+        elapsed = f"+{(event.at - start).total_seconds():.2f}s"
+        lines.append(f"{elapsed:>8}  {describe_event(event.type_name, event.data)}")
     return lines
 
 
-def _detail(kind: str, data: object) -> str:
-    if not isinstance(data, Mapping):
-        return "" if data is None else _compact(data)
-    if kind == "intent_recorded":
-        return f"{data.get('action_type')} ({data.get('mode')} mode)"
-    if kind == "status_changed":
-        return f"{data.get('from')} -> {data.get('to')}"
-    if kind in ("attempt_started", "attempt_succeeded"):
-        return f"attempt {data.get('attempt')}"
-    if kind == "attempt_errored":
-        classification = data.get("classification")
-        suffix = f" ({classification})" if classification else ""
-        return f"{data.get('message', data.get('error_type'))}{suffix}"
-    if kind in ("probe_run", "guard_checked"):
-        return _probe(data)
-    if kind == "human_resolved":
-        note = f": {data['note']}" if data.get("note") else ""
-        return f"{data.get('outcome')} by {data.get('by')}{note}"
-    if kind == "needs_human":
-        return str(data.get("reason", ""))
-    shown = {key: value for key, value in data.items() if key not in _HIDDEN_KEYS}
-    return _compact(shown) if shown else ""
+def describe_event(kind: str, data: object) -> str:
+    """One event as a sentence; unknown types show their name and data."""
+    fields = data if isinstance(data, Mapping) else {}
+    describe = _DESCRIBERS.get(kind)
+    if describe is None:
+        return f"{kind}: {_compact(data)}" if data else kind
+    return describe(fields)
 
 
-def _probe(data: Mapping[str, object]) -> str:
+def _intent(data: Mapping[str, object]) -> str:
+    return f"Intent recorded: {data.get('action_type')} ({data.get('mode')} mode)"
+
+
+def _status(data: Mapping[str, object]) -> str:
+    reason = f" ({str(data['reason']).replace('_', ' ')})" if data.get("reason") else ""
+    return f"Status {data.get('from')} -> {data.get('to')}{reason}"
+
+
+def _attempt_errored(data: Mapping[str, object]) -> str:
+    message = data.get("message", data.get("error_type"))
+    kind = _CLASSIFICATIONS.get(str(data.get("classification")))
+    suffix = f" ({kind})" if kind else ""
+    return f"{_attempt(data)} errored: {message}{suffix}"
+
+
+def _probe(data: Mapping[str, object], label: str) -> str:
+    source = " [shadow-report]" if data.get("source") == "shadow-report" else ""
     if "error_type" in data:
-        return f"probe error: {data.get('message', data['error_type'])}"
-    parts = [str(data.get("kind"))]
+        message = data.get("message", data["error_type"])
+        return f"{label} raised an error: {message}{source}"
+    kind = data.get("kind")
+    outcome = {
+        "found": "found the record",
+        "not_found": "found nothing",
+        "ambiguous": "found more than one match",
+    }.get(str(kind), str(kind))
+    details = []
     if data.get("external_ref") is not None:
-        parts.append(f"ref {data['external_ref']}")
+        details.append(f"ref {data['external_ref']}")
     if data.get("evidence") is not None:
-        parts.append(f"evidence {_compact(data['evidence'])}")
-    return ", ".join(parts)
+        details.append(f"evidence {_compact(data['evidence'])}")
+    detail = f" ({', '.join(details)})" if details else ""
+    return f"{label}: {outcome}{detail}{source}"
+
+
+def _lease_taken(data: Mapping[str, object]) -> str:
+    shared = data.get("shared_keys")
+    count = len(shared) if isinstance(shared, list) else 0
+    extra = f" (and {count} shared resource{'s' * (count != 1)})" if count else ""
+    return f"Lease taken by worker {data.get('owner')}{extra}"
+
+
+def _lease_lost(data: Mapping[str, object]) -> str:
+    return (
+        f"Lease lost: another worker took over, so this worker's late outcome"
+        f" ({data.get('outcome')}) was kept as evidence only"
+    )
+
+
+def _busy(data: Mapping[str, object]) -> str:
+    return (
+        f"A shared resource stayed busy for {data.get('waited_seconds')}s; nothing ran"
+    )
+
+
+def _resolved(data: Mapping[str, object]) -> str:
+    note = f': "{data["note"]}"' if data.get("note") else ""
+    return f"Resolved by {data.get('by')} as {data.get('outcome')}{note}"
+
+
+def _finding(data: Mapping[str, object]) -> str:
+    finding = str(data.get("finding"))
+    return f"Shadow: {_FINDINGS.get(finding, finding.replace('_', ' '))}"
+
+
+_DESCRIBERS: dict[str, Callable[[Mapping[str, object]], str]] = {
+    "intent_recorded": _intent,
+    "status_changed": _status,
+    "guard_checked": lambda data: _probe(data, "Checked before acting"),
+    "probe_run": lambda data: _probe(data, "Probe"),
+    "attempt_started": lambda data: f"{_attempt(data)} started",
+    "attempt_succeeded": lambda data: f"{_attempt(data)} succeeded",
+    "attempt_errored": _attempt_errored,
+    "lease_acquired": _lease_taken,
+    "lease_released": lambda data: f"Lease released by worker {data.get('owner')}",
+    "lease_lost": _lease_lost,
+    "resource_busy": _busy,
+    "human_resolved": _resolved,
+    "needs_human": lambda data: f"Needs a person: {data.get('reason')}",
+    "shadow_finding": _finding,
+    "payload_replaced": lambda data: "Payload replaced before a retry",
+}
+
+
+def _attempt(data: Mapping[str, object]) -> str:
+    number = data.get("attempt")
+    return "Attempt" if number is None else f"Attempt {number}"
 
 
 def _compact(value: object) -> str:

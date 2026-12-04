@@ -27,7 +27,7 @@ def test_the_demo_tells_the_whole_story(
     assert "in the CRM: 2   <- duplicate" in out
     with_oncer = out.split("2. With Oncer")[1]
     assert with_oncer.count("in the CRM: 1") == 2
-    assert "timed out" in with_oncer and "UNKNOWN -> COMMITTED" in with_oncer
+    assert "timed out" in with_oncer and "Status UNKNOWN -> COMMITTED" in with_oncer
     assert "Result: COMMITTED (external ref c_1)" in with_oncer
     assert "Result: COMMITTED, from the ledger; CRM calls made: 0" in with_oncer
     assert list(ledgers.iterdir()) == []  # the temporary ledger is gone
