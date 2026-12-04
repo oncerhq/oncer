@@ -21,6 +21,7 @@ from oncer.core.errors import (
 from oncer.core.models import (
     ActionPatch,
     ActionRow,
+    EventFilter,
     EventType,
     ListFilter,
     Mode,
@@ -201,6 +202,40 @@ async def test_append_event_for_a_missing_action(ledger: LedgerStore) -> None:
 
 async def test_events_of_an_unknown_action_are_empty(ledger: LedgerStore) -> None:
     assert await ledger.events("act_missing") == []
+
+
+async def test_find_events_across_actions_by_type_time_and_limit(
+    ledger: LedgerStore,
+) -> None:
+    assert await ledger.find_events(EventFilter()) == []
+    await created(ledger, "act_one")
+    await created(ledger, "act_two")
+    for action_id in ("act_one", "act_two", "act_one"):
+        await ledger.append_event(
+            NewEvent(
+                action_id=action_id,
+                type=EventType.SHADOW_FINDING,
+                data=redact({"finding": "would_block_duplicate"}, ()),
+            )
+        )
+    await ledger.append_event(NewEvent(action_id="act_two", type=EventType.PROBE_RUN))
+
+    everything = await ledger.find_events(EventFilter())
+    assert len(everything) == 6  # two intents, three findings, one probe
+    assert [e.id for e in everything] == sorted(e.id for e in everything)
+
+    findings = await ledger.find_events(EventFilter(types=(EventType.SHADOW_FINDING,)))
+    assert [e.action_id for e in findings] == ["act_one", "act_two", "act_one"]
+    assert findings[0].data == {"finding": "would_block_duplicate"}
+
+    two_types = EventFilter(types=(EventType.SHADOW_FINDING, EventType.PROBE_RUN))
+    assert len(await ledger.find_events(two_types)) == 4
+    assert len(await ledger.find_events(EventFilter(limit=2))) == 2
+
+    future = datetime.now(UTC) + timedelta(hours=1)
+    assert await ledger.find_events(EventFilter(since=future)) == []
+    past = datetime.now(UTC) - timedelta(hours=1)
+    assert len(await ledger.find_events(EventFilter(since=past))) == 6
 
 
 async def test_list_filters_and_orders_newest_first(ledger: LedgerStore) -> None:

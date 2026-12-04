@@ -8,6 +8,7 @@ from oncer.core.models import (
     ActionEvent,
     ActionPatch,
     ActionRow,
+    EventFilter,
     LeaseOutcome,
     ListFilter,
     NewAction,
@@ -80,6 +81,10 @@ class LedgerStore(Protocol):
 
     async def events(self, action_id: str) -> builtins.list[ActionEvent]:
         """Return an action's events in the order they were written."""
+        ...
+
+    async def find_events(self, filter: EventFilter) -> builtins.list[ActionEvent]:
+        """Return events of any action matching `filter`, oldest first."""
         ...
 
     async def record_shadow_issue(self, issue: NewShadowIssue) -> None:

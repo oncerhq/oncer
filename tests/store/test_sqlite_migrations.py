@@ -44,9 +44,13 @@ async def test_fresh_database_is_migrated_to_the_latest_version(
     db_path: Path,
 ) -> None:
     async with await SqliteStore.open(db_path) as store:
-        assert await store.schema_version() == LATEST == 2
+        assert await store.schema_version() == LATEST == 3
     rows = migration_rows(db_path)
-    assert [row[:2] for row in rows] == [(1, "initial"), (2, "shadow_issues")]
+    assert [row[:2] for row in rows] == [
+        (1, "initial"),
+        (2, "shadow_issues"),
+        (3, "events_at_index"),
+    ]
     assert all(len(applied_at) == TIMESTAMP_LENGTH for *_, applied_at in rows)
 
 

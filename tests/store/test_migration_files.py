@@ -23,6 +23,7 @@ def test_loads_bundled_sqlite_migrations_in_order() -> None:
     assert [(m.version, m.name) for m in migrations] == [
         (1, "initial"),
         (2, "shadow_issues"),
+        (3, "events_at_index"),
     ]
     assert "CREATE TABLE oncer_actions" in migrations[0].sql
 
