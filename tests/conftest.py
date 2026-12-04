@@ -1,9 +1,11 @@
+import asyncio
 import sqlite3
 from collections.abc import AsyncIterator, Iterator
 from contextlib import closing
 from pathlib import Path
 
 import pytest
+from cli_support import CliResult, CliRunner
 from demo_crm_support import logged_in_browser
 from fakes import FakeClock
 from hypothesis import settings
@@ -11,6 +13,7 @@ from playwright.async_api import BrowserContext
 from postgres_support import POSTGRES_URL, fresh_schema
 
 from apps.demo_crm.server import running_crm
+from oncer.cli import main
 from oncer.store import SqliteStore
 
 # Per-example deadlines make property tests flaky on slow CI machines.
@@ -95,3 +98,16 @@ async def browser_context(crm: str) -> AsyncIterator[BrowserContext]:
     """A browser session logged in to `crm` (skips without Chromium)."""
     async with logged_in_browser(crm) as context:
         yield context
+
+
+@pytest.fixture
+def cli(capsys: pytest.CaptureFixture[str]) -> CliRunner:
+    """Run `oncer ARGS` in a thread (it calls asyncio.run itself)."""
+
+    async def run(*argv: str) -> CliResult:
+        capsys.readouterr()
+        code = await asyncio.to_thread(main, list(argv))
+        out, err = capsys.readouterr()
+        return CliResult(code, out, err)
+
+    return run

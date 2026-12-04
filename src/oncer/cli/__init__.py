@@ -1,0 +1,198 @@
+"""Inspect and settle the Oncer ledger (the `oncer` command).
+
+Every command reads the ledger from --store, else ONCER_STORE, else ./oncer.db.
+"""
+
+import argparse
+import asyncio
+import logging
+import sys
+from collections.abc import Sequence
+from datetime import UTC, datetime
+
+from oncer.cli.commands import (
+    list_actions,
+    print_json,
+    recover_actions,
+    resolve_action,
+    show_timeline,
+)
+from oncer.cli.durations import Since, parse_since
+from oncer.cli.probing import import_modules
+from oncer.cli.shadow_report import build_report, render_report
+from oncer.cli.stores import CliError, open_store
+from oncer.core.status import Status
+from oncer.store.errors import StoreError
+
+_EPILOG = (
+    "The ledger is read from --store, else ONCER_STORE, else ./oncer.db."
+    " Examples: oncer list --status UNKNOWN; oncer timeline act_...;"
+    " oncer shadow-report --since 7d"
+)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run one command; return the exit code (0 ok, 1 error, 2 bad usage)."""
+    args = _parser().parse_args(argv)
+    if not logging.getLogger().handlers:
+        logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    try:
+        asyncio.run(_dispatch(args))
+    except (CliError, StoreError) as error:
+        print(f"oncer: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def run() -> None:
+    """Console-script entry point."""
+    raise SystemExit(main())
+
+
+async def _dispatch(args: argparse.Namespace) -> None:
+    now = datetime.now(UTC)
+    since = _since(args, now)
+    if args.command == "shadow-report":
+        if args.apply and not args.probe:
+            raise CliError("--apply needs --probe: it applies what the probes found")
+        if args.probe and not args.imports:
+            raise CliError(
+                "--probe needs --import MODULE: the module(s) that declare your"
+                " actions, so their probes can run"
+            )
+        if args.imports:
+            import_modules(args.imports)
+    async with open_store(args.store) as opened:
+        store = opened.store
+        if args.command == "list":
+            await list_actions(
+                store,
+                status=args.status,
+                action_type=args.type,
+                since=since,
+                limit=args.limit,
+                as_json=args.json,
+            )
+        elif args.command == "timeline":
+            await show_timeline(store, args.action_id, as_json=args.json)
+        elif args.command == "resolve":
+            await resolve_action(
+                store,
+                args.action_id,
+                committed=args.committed,
+                by=args.by,
+                note=args.note,
+            )
+        elif args.command == "recover":
+            await recover_actions(store)
+        else:
+            assert since is not None  # shadow-report defaults to 7d
+            report = await build_report(
+                store,
+                ledger=opened.label,
+                since=since,
+                now=now,
+                probe=args.probe,
+                apply=args.apply,
+            )
+            if args.json:
+                print_json(report.model_dump(mode="json"))
+            else:
+                print("\n".join(render_report(report)))
+
+
+def _since(args: argparse.Namespace, now: datetime) -> Since | None:
+    text = getattr(args, "since", None)
+    if text is None:
+        return None
+    try:
+        return parse_since(text, now)
+    except ValueError as error:
+        raise CliError(str(error)) from None
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="oncer", description="Inspect and settle the Oncer ledger.", epilog=_EPILOG
+    )
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+
+    listing = _command(commands, "list", "List actions, newest first.")
+    listing.add_argument("--status", type=Status, choices=list(Status))
+    listing.add_argument("--type", help="action type, e.g. crm.create_contact")
+    listing.add_argument("--since", help="30m, 12h, 7d, 2w or a date")
+    listing.add_argument("--limit", type=_positive, default=50)
+    _json(listing)
+
+    timeline = _command(commands, "timeline", "Show what happened to one action.")
+    timeline.add_argument("action_id")
+    _json(timeline)
+
+    resolve = _command(
+        commands,
+        "resolve",
+        "Settle an UNKNOWN action after checking the real system.",
+    )
+    resolve.add_argument("action_id")
+    outcome = resolve.add_mutually_exclusive_group(required=True)
+    outcome.add_argument(
+        "--committed", action="store_true", help="it happened in the system"
+    )
+    outcome.add_argument(
+        "--failed",
+        dest="committed",
+        action="store_false",
+        help="it didn't happen; the next run may try again",
+    )
+    resolve.add_argument("--by", required=True, help="who checked (kept as evidence)")
+    resolve.add_argument("--note", help="what you saw (kept as evidence)")
+
+    report = _command(
+        commands,
+        "shadow-report",
+        "What Oncer would have caught in shadow mode.",
+    )
+    report.add_argument("--since", default="7d", help="30m, 12h, 7d (default), 2w")
+    report.add_argument(
+        "--probe",
+        action="store_true",
+        help="run each flagged action's probe to see what actually happened"
+        " (records evidence, changes no status)",
+    )
+    report.add_argument(
+        "--import",
+        dest="imports",
+        action="append",
+        metavar="MODULE",
+        help="module that declares your actions (repeatable); needed by --probe",
+    )
+    report.add_argument(
+        "--apply",
+        action="store_true",
+        help="with --probe: move UNKNOWN actions as enforce mode would",
+    )
+    _json(report)
+
+    _command(commands, "recover", "Move actions stuck by a dead worker to UNKNOWN.")
+    return parser
+
+
+def _command(
+    commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
+    name: str,
+    summary: str,
+) -> argparse.ArgumentParser:
+    command = commands.add_parser(name, help=summary, description=summary)
+    command.add_argument("--store", help="ledger URL (default: ONCER_STORE)")
+    return command
+
+
+def _json(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--json", action="store_true", help="print JSON")
+
+
+def _positive(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value

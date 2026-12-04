@@ -36,6 +36,9 @@ dev = [
     "uvicorn>=0.30",
 ]
 
+[project.scripts]
+oncer = "oncer.cli:run"
+
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
