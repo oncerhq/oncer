@@ -195,6 +195,31 @@ only.
 - Calling an already `COMMITTED` action again doesn't call the system again. It
   returns `value=None` plus the stored `external_ref` and `evidence`.
 
+## Command line
+
+```bash
+oncer list --status UNKNOWN              # what needs attention
+oncer timeline <action_id>               # what happened to one action
+oncer resolve <action_id> --committed --by jay --note "saw it in the CRM"
+oncer recover                            # stuck actions of dead workers -> UNKNOWN
+oncer shadow-report --since 7d           # what shadow mode would have caught
+```
+
+Every command reads the ledger from `--store`, else `ONCER_STORE`, else
+`./oncer.db`, and never creates one. `--json` prints machine-readable output for
+`list`, `timeline` and `shadow-report`.
+
+`shadow-report` counts the repeat calls, races and uncertain writes Oncer would
+have stopped. To see what actually happened, add `--probe --import yourapp.tools`:
+it imports the module that declares your actions and runs each flagged action's
+probe, reporting how many really created duplicates. To use `--probe`, run shadow
+mode with `store_payload=True`; the report lists any actions it couldn't check and
+why. Probing only records evidence. Add `--apply` to also move `UNKNOWN` actions
+exactly as enforce mode would. One exception: a probe that ran on a payload with
+redacted (sensitive) values is never trusted to move an action; that action is
+flagged for a person instead. Empty sensitive values are stored as they are, so
+only real values are redacted.
+
 ## Benchmark
 
 The benchmark runs the same create call two ways against the bundled demo CRM, which
