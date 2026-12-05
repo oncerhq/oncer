@@ -278,6 +278,9 @@ Other `[[write]]` settings: `type` (default `mcp.<tool>`), `timeout` (60s),
 it; by default only the reference is kept), and `inject_key`
 (`{ argument = "idempotency_key", meta = true }`) for servers that accept
 idempotency keys.
+`normalize = { email = "lower", name = "casefold-strip" }` makes spellings of a key
+argument count as the same write (`lower`, `strip`: trim and collapse spaces,
+`casefold-strip`: both); the upstream still receives what the model sent.
 
 On startup the proxy prints one line on stderr saying which mode it's in:
 `oncer mcp-proxy: enforcing (ledger: ...)`, or `oncer mcp-proxy: SHADOW MODE:

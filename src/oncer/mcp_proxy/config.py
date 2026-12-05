@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from oncer.mcp_proxy.normalize import Normalizer
 from oncer.mcp_proxy.paths import PathError, parse_path
 
 DEFAULT_UNCERTAIN_ERRORS = ("timed out", "timeout", "connection reset", "503", "504")
@@ -106,6 +107,19 @@ class WriteTool(_Strict):
     """Error-result text (whole words or numbers, any case) that means "unknown"."""
     inject_key: InjectKey | None = None
     probe: ProbeRule | None = None
+    normalize: dict[str, Normalizer] = Field(default_factory=dict)
+    """Key arguments whose spellings count as the same: lower, strip (trim and
+    collapse spaces), or casefold-strip (both)."""
+
+    @model_validator(mode="after")
+    def _normalize_only_keys(self) -> "WriteTool":
+        extra = sorted(set(self.normalize) - set(self.key))
+        if extra:
+            raise ValueError(
+                f"normalize names {', '.join(extra)}, which isn't in key; only key"
+                " arguments are normalized"
+            )
+        return self
 
     @field_validator("key")
     @classmethod

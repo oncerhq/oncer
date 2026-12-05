@@ -18,6 +18,9 @@ tool = "create_opportunity"
 # a second, differently named opportunity for the same contact still goes through.
 # (key = ["email"] alone would allow only one opportunity per contact, ever.)
 key = ["email", "name"]
+# Spellings that count as the same: "Website redesign" = "website  Redesign ".
+# Only the identity is normalized; the CRM receives what the model sent.
+normalize = { email = "lower", name = "casefold-strip" }
 sensitive_fields = ["phone"]
 external_ref = "id"          # where the created record's ID is in the result
 store_payload = true         # lets `oncer shadow-report --probe` check it later
