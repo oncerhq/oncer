@@ -345,5 +345,5 @@ def test_crash_worker_main_parses_its_arguments(
     monkeypatch.setattr(crash_worker, "work", fake_work)
     opportunity = NewOpportunity(name="A", email="a@b.c")
     arguments = ["api", "http://x", "oncer", "after_save", "l.db"]
-    crash_worker.main([*arguments, opportunity.model_dump_json()])
-    assert seen == [*arguments, opportunity]
+    crash_worker.main([*arguments, opportunity.model_dump_json(), "2.0"])
+    assert seen == [*arguments, opportunity, 2.0]  # the lease TTL, scaled

@@ -69,6 +69,13 @@ class Bench:
     ledger_dir: Path
     patient_timeout: float = PATIENT_TIMEOUT
     """The client timeout for every call not meant to time out."""
+    time_scale: float = 1.0
+    """Multiplies the fixed waits below (the driver's timeouts are already scaled)."""
+
+    @property
+    def crash_lease_ttl(self) -> float:
+        """How long a crashed worker's lease lasts."""
+        return CRASH_LEASE_TTL * self.time_scale
 
 
 class FaultSchedule:
@@ -150,6 +157,8 @@ async def naive_call(
     driver: Driver,
     opportunity: NewOpportunity,
     faults: Callable[[], Mapping[str, str]],
+    *,
+    time_scale: float = 1.0,
 ) -> Reported:
     """Create, retrying up to NAIVE_ATTEMPTS times; "success" on the first 2xx."""
     for attempt in range(1, NAIVE_ATTEMPTS + 1):
@@ -158,7 +167,7 @@ async def naive_call(
         except driver.call_errors as error:
             if attempt == NAIVE_ATTEMPTS or not driver.worth_retrying(error):
                 return "failed"
-            await asyncio.sleep(NAIVE_BACKOFF_SECONDS * 2 ** (attempt - 1))
+            await asyncio.sleep(NAIVE_BACKOFF_SECONDS * time_scale * 2 ** (attempt - 1))
         else:
             return "success"
     raise AssertionError("unreachable: the last attempt always returns")
@@ -171,17 +180,25 @@ async def _naive_run(
     outcome = RunOutcome(run=run, email=opportunity.email, reported="failed")
     if scenario.kind == "fault":
         schedule = FaultSchedule(bench, scenario, run)
-        outcome.reported = await naive_call(driver, opportunity, schedule.next)
+        outcome.reported = await naive_call(
+            driver, opportunity, schedule.next, time_scale=bench.time_scale
+        )
         outcome.faults = schedule.injected
     elif scenario.kind == "repeat":
-        outcome.reported = await naive_call(driver, opportunity, dict)
+        outcome.reported = await naive_call(
+            driver, opportunity, dict, time_scale=bench.time_scale
+        )
         if outcome.reported == "success":
-            outcome.reported = await naive_call(driver, opportunity, dict)
+            outcome.reported = await naive_call(
+                driver, opportunity, dict, time_scale=bench.time_scale
+            )
     elif scenario.kind == "race":
         overlap = _race_overlap(driver)
         reports = await asyncio.gather(
             *(
-                naive_call(driver, opportunity, lambda: overlap)
+                naive_call(
+                    driver, opportunity, lambda: overlap, time_scale=bench.time_scale
+                )
                 for _ in range(RACING_AGENTS)
             )
         )
@@ -192,7 +209,9 @@ async def _naive_run(
             await crash_once(bench, "naive", opportunity, crash, ledger=None)
             outcome.faults = [f"crash {crash}"]
         # The job runs (again, after a crash): the naive code just calls again.
-        outcome.reported = await naive_call(driver, opportunity, dict)
+        outcome.reported = await naive_call(
+            driver, opportunity, dict, time_scale=bench.time_scale
+        )
     return outcome
 
 
@@ -316,7 +335,7 @@ async def _oncer_runs(bench: Bench, scenario: Scenario) -> list[RunOutcome]:
                     await crash_once(bench, "oncer", opportunity, crash, ledger=ledger)
                     outcome.faults = [f"crash {crash}"]
                     # Let the crashed worker's lease expire, as after a real restart.
-                    await asyncio.sleep(CRASH_LEASE_TTL * 1.5)
+                    await asyncio.sleep(bench.crash_lease_ttl * 1.5)
                 results = [await _enforced(action, opportunity)]
             outcome.reported = _most_definite([_reported(r) for r in results])
             outcome.action_id = results[0].action_id
@@ -406,6 +425,7 @@ async def crash_once(
         point,
         str(ledger or ""),
         opportunity.model_dump_json(),
+        str(bench.crash_lease_ttl),
         cwd=_REPO_ROOT,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
