@@ -53,7 +53,7 @@ class Metrics:
     left_unknown: int | None
     told_in_progress: int | None
     unplanned_timeouts: int = 0
-    """Timeouts in scenarios that inject no timing fault; must be 0 to publish."""
+    """Timeouts of calls with no timing fault injected; must be 0 to publish."""
 
 
 @dataclass(frozen=True)
@@ -112,8 +112,8 @@ def warnings(rows: Sequence[Row]) -> list[str]:
         for row in affected
     )
     return [
-        "WARNING: calls timed out in scenarios that inject no timing fault, so"
-        f" these rows include faults nobody chose: {where}. The machine was"
+        "WARNING: calls timed out that had no timing fault injected, so these"
+        f" rows include faults nobody chose: {where}. The machine was"
         " probably too busy; don't publish these numbers, run again."
     ]
 

@@ -12,6 +12,7 @@ from playwright.async_api import Browser, BrowserContext, async_playwright
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from apps.bench.plan import planned_timeout
 from apps.demo_crm.client import (
     NewOpportunity,
     classify_api_error,
@@ -39,14 +40,16 @@ class Driver(Protocol):
 
     name: str
     response_timeout: float
-    """The short client timeout, in seconds; fault delays are multiples of it."""
+    """The short client timeout, in seconds, for calls meant to time out; fault
+    delays are multiples of it."""
     call_errors: tuple[type[BaseException], ...]
     """Errors a failed create raises; anything else is a bug in the benchmark."""
     timeouts: Counter[str]
-    """Calls that timed out, by email, since the counter was last cleared."""
+    """Unplanned timeouts (calls not meant to time out), by email, since the
+    counter was last cleared."""
 
     def use_timeout(self, seconds: float) -> None:
-        """How long calls wait for the CRM from now on."""
+        """How long calls not meant to time out wait for the CRM from now on."""
         ...
 
     async def create(
@@ -79,11 +82,13 @@ class ApiDriver:
     ) -> None:
         self.response_timeout = response_timeout
         self.timeouts: Counter[str] = Counter()
+        # Held "dropped" requests keep their connection until they time out.
+        limits = httpx.Limits(max_connections=None, max_keepalive_connections=50)
         self._http = httpx.AsyncClient(
-            base_url=base_url,
-            timeout=response_timeout,
-            # Held "dropped" requests keep their connection until they time out.
-            limits=httpx.Limits(max_connections=None, max_keepalive_connections=50),
+            base_url=base_url, timeout=PATIENT_TIMEOUT, limits=limits
+        )
+        self._short = httpx.AsyncClient(
+            base_url=base_url, timeout=response_timeout, limits=limits
         )
 
     def use_timeout(self, seconds: float) -> None:
@@ -92,6 +97,8 @@ class ApiDriver:
     async def create(
         self, opportunity: NewOpportunity, faults: Mapping[str, str]
     ) -> str:
+        if planned_timeout(faults):
+            return str(await create_opportunity(self._short, opportunity, faults))
         with self._counting_timeouts(opportunity.email):
             return str(await create_opportunity(self._http, opportunity, faults))
 
@@ -117,6 +124,7 @@ class ApiDriver:
 
     async def close(self) -> None:
         await self._http.aclose()
+        await self._short.aclose()
 
 
 @asynccontextmanager
@@ -158,7 +166,7 @@ class BrowserDriver:
     ) -> None:
         self.response_timeout = response_timeout
         self.timeouts: Counter[str] = Counter()
-        self._call_timeout = response_timeout
+        self._call_timeout = PATIENT_TIMEOUT
         self.call_errors: tuple[type[BaseException], ...] = (
             DefinitiveFailure,
             SubmitOutcomeUnknown,
@@ -172,12 +180,15 @@ class BrowserDriver:
         self._call_timeout = seconds
 
     @contextmanager
-    def _counting_timeouts(self, email: str) -> Iterator[None]:
+    def _counting_timeouts(
+        self, email: str, *, planned: bool = False
+    ) -> Iterator[None]:
         try:
             yield
         except (SubmitOutcomeUnknown, PlaywrightTimeoutError):
             # SubmitOutcomeUnknown: no confirmation appeared within the timeout.
-            self.timeouts[email] += 1
+            if not planned:
+                self.timeouts[email] += 1
             raise
 
     @asynccontextmanager
@@ -192,10 +203,11 @@ class BrowserDriver:
         self, opportunity: NewOpportunity, faults: Mapping[str, str]
     ) -> str:
         query = f"?{urlencode(faults)}" if faults else ""
+        planned = planned_timeout(faults)
         async with self._session() as context:
             page = await context.new_page()
             try:
-                with self._counting_timeouts(opportunity.email):
+                with self._counting_timeouts(opportunity.email, planned=planned):
                     return await submit_form(
                         page,
                         url=f"/opportunities/new{query}",
@@ -207,7 +219,9 @@ class BrowserDriver:
                         submit="button[type=submit]",
                         confirmed="#saved-id",
                         rejected=".form-error",
-                        step_timeout=self._call_timeout,
+                        step_timeout=(
+                            self.response_timeout if planned else self._call_timeout
+                        ),
                     )
             finally:
                 await page.close()
