@@ -192,3 +192,12 @@ REPO = Path(__file__).resolve().parents[2]
 def test_the_example_config_loads() -> None:
     config = load_config(REPO / "examples" / "mcp_proxy" / "oncer-mcp.toml", {})
     assert [w.tool for w in config.write] == ["create_opportunity"]
+
+
+def test_the_readme_config_loads(tmp_path: Path) -> None:
+    readme = (REPO / "README.md").read_text()
+    section = readme[readme.index("## Use with MCP") :]
+    snippet = section.split("```toml\n", 1)[1].split("```", 1)[0]
+    config = load_config(write(tmp_path, snippet), {"CRM_TOKEN": "t"})
+    [create] = config.write
+    assert create.probe is not None and create.probe.tool == "search_contacts"

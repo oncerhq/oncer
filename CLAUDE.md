@@ -22,7 +22,8 @@ The full spec is in `docs/BUILD_PLAN.md`. Read it before starting any milestone.
 - Test with Postgres too: `ONCER_TEST_POSTGRES_URL=postgresql://localhost/oncer_test uv run pytest` (Postgres tests are skipped without it; CI always sets it)
 - Browser tests need Chromium once: `uv run playwright install chromium` (they're skipped without it)
 - First-run demo (core only, ~30s): `uv run python -m oncer.demo` (`--no-pause` skips the pauses)
-- CLI: `uv run oncer --help` (`list`, `timeline`, `resolve`, `recover`, `shadow-report`)
+- CLI: `uv run oncer --help` (`list`, `timeline`, `resolve`, `recover`, `shadow-report`, `mcp-proxy`)
+- MCP proxy against the demo CRM: start the CRM, then `uv run oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml` (the demo CRM alone as an MCP server: `uv run python -m apps.demo_crm.mcp_server`)
 - Demo CRM: `uv run python -m apps.demo_crm` (http://127.0.0.1:8100, login demo/demo)
 - Benchmark (offline): `uv run python -m apps.bench` (`--browser` drives the UI; needs Chromium)
 
@@ -78,6 +79,6 @@ Keep this list up to date when adding scripts.
 ## Project facts
 
 - GitHub: `github.com/oncerhq/oncer`
-- PyPI package: `oncer` (import `oncer`; CLI `oncer`; MCP proxy `oncer-mcp-proxy`)
+- PyPI package: `oncer` (import `oncer`; CLI `oncer`; MCP proxy `oncer mcp-proxy`, extra `oncer[mcp]`)
 - License: Apache-2.0
 - Website: `oncer.dev`
