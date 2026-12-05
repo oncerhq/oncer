@@ -1,6 +1,7 @@
 """Shadow mode through the proxy: every call forwarded and answered as the upstream
 answered it; the ledger records what Oncer would have done."""
 
+import gc
 import json
 import sys
 from pathlib import Path
@@ -120,6 +121,9 @@ external_ref = "id"
 """
     )
     writes_before = len(state.calls("create_record"))
+    # The finished in-process proxy's actions must be gone, as they are for a
+    # report run in its own process; otherwise each type looks declared twice.
+    gc.collect()
     result = await cli(
         "shadow-report", "--store", store_url, "--probe", "--mcp-config", str(config)
     )
@@ -138,7 +142,7 @@ external_ref = "id"
             )
         ).out
     )
-    assert report["repeat_calls_now_duplicated"] == 1  # two records for ana
+    assert report["repeat_calls_now_duplicated"] == 1, report["not_checked"]
     checks = report["checks"]
     assert checks["repeat_calls"]["duplicated"] == 1
     assert checks["uncertain_writes"]["one_record"] == 1  # caio's write landed
