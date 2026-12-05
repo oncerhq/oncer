@@ -70,9 +70,9 @@ SCENARIOS: tuple[Scenario, ...] = (
         "Misconfigured: search wait shorter than the system's delay",
         "fault",
         "drop_response",
-        # 2.5, not 2.0: a whole number of timeouts lands a probe on the moment a
-        # record turns visible, and the outcome becomes a race.
-        crm_visibility=2.5,
+        # Past Oncer's last probe (1.5 timeouts) by a clear margin, so every probe
+        # misses: nearer, the outcome would depend on how busy the machine is.
+        crm_visibility=4.0,
         oncer_visibility=1.0,
         misconfigured=True,
     ),
