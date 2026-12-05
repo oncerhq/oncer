@@ -23,7 +23,7 @@ from pathlib import Path
 
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 HANG_SECONDS = 3600.0
 
@@ -32,6 +32,12 @@ class Record(BaseModel):
     id: str
     email: str
     name: str
+
+
+class StrictRecord(Record):
+    """A result shape that allows no extra fields."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class SearchResult(BaseModel):
@@ -188,6 +194,12 @@ def build_server(state: FakeState) -> MCPServer:
         if fault == "error_before_write":
             raise ToolError("search is down")
         return SearchResult(results=state.search(email))
+
+    @server.tool(description="Create a record; its result allows no extra fields.")
+    async def create_strict_record(email: str, name: str) -> StrictRecord:
+        state.log_call("create_strict_record", {"email": email, "name": name}, None)
+        record = state.write(email, name, None)
+        return StrictRecord(id=record.id, email=record.email, name=record.name)
 
     @server.tool(description="Find record IDs by email (no names).")
     async def search_record_ids(email: str) -> dict[str, list[dict[str, str]]]:
