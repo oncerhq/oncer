@@ -1,6 +1,7 @@
 """The scenarios, and the seeded plan that decides which calls get a fault."""
 
 import random
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -103,8 +104,27 @@ class FaultPlan:
         return random.Random(f"{self.seed}:{scenario}:{run}:{call}")
 
 
-def fault_params(fault: SaveFault, response_timeout: float) -> dict[str, str]:
+class InjectedFaults(dict[str, str]):
+    """One call's fault query parameters, and whether the call is meant to time out.
+
+    Only such calls get the short client timeout; any other timeout is unplanned.
+    """
+
+    def __init__(self, params: Mapping[str, str], *, planned_timeout: bool) -> None:
+        super().__init__(params)
+        self.planned_timeout = planned_timeout
+
+
+def planned_timeout(faults: Mapping[str, str]) -> bool:
+    """Whether a call with these faults is meant to time out."""
+    return isinstance(faults, InjectedFaults) and faults.planned_timeout
+
+
+def fault_params(fault: SaveFault, response_timeout: float) -> InjectedFaults:
     """The demo CRM query parameters that inject `fault` into one request."""
+    timing = fault in TIMING_FAULTS
     if fault == "slow_save":
-        return {"slow_save": str(response_timeout * 3)}
-    return {fault: "true"}
+        params = {"slow_save": str(response_timeout * 3)}
+    else:
+        params = {fault: "true"}
+    return InjectedFaults(params, planned_timeout=timing)

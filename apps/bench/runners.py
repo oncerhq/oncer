@@ -51,7 +51,7 @@ class RunOutcome:
     told_in_progress: int = 0
     """Oncer only: callers told "in progress" because another call held the action."""
     unplanned_timeouts: int = 0
-    """Calls that timed out in a scenario that injects no timing fault: a fault
+    """Calls that timed out though no timing fault was injected into them: a fault
     nobody chose (a slow machine), so the run's numbers can't be trusted."""
 
 
@@ -68,7 +68,7 @@ class Bench:
     concurrency: int
     ledger_dir: Path
     patient_timeout: float = PATIENT_TIMEOUT
-    """The client timeout for scenarios without a timing fault."""
+    """The client timeout for every call not meant to time out."""
 
 
 class FaultSchedule:
@@ -108,8 +108,8 @@ async def run_scenario(
     """Run every run of `scenario` with `runner`, then count what really exists."""
     driver = bench.driver
     timeout = driver.response_timeout
-    # Short only where the scenario is about timeouts; patient everywhere else.
-    driver.use_timeout(timeout if scenario.timing_fault else bench.patient_timeout)
+    # The short timeout is only for calls carrying an injected timing fault.
+    driver.use_timeout(bench.patient_timeout)
     driver.timeouts.clear()
     await set_visibility_delay(bench.admin, scenario.crm_visibility * timeout)
     try:
@@ -119,11 +119,9 @@ async def run_scenario(
             outcomes = await _oncer_runs(bench, scenario)
     finally:
         await set_visibility_delay(bench.admin, 0)
-        driver.use_timeout(timeout)
     for outcome in outcomes:
         outcome.records = await count_records(bench.admin, outcome.email)
-        if not scenario.timing_fault:
-            outcome.unplanned_timeouts = driver.timeouts[outcome.email]
+        outcome.unplanned_timeouts = driver.timeouts[outcome.email]
     return outcomes
 
 

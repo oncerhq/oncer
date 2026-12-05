@@ -67,7 +67,7 @@ async def test_an_unplanned_timeout_is_reported_not_just_counted(
     assert naive.outcomes[0].faults == []  # nothing was injected
 
     [alarm] = warnings(rows)
-    assert alarm.startswith("WARNING: calls timed out in scenarios that inject no")
+    assert alarm.startswith("WARNING: calls timed out that had no timing fault")
     assert "Agent repeats the call after success (naive): 1 timeout" in alarm
     assert "don't publish these numbers" in alarm
     assert alarm in terminal_table(rows, "heading")
@@ -83,3 +83,28 @@ async def test_timeouts_in_timing_scenarios_are_the_planned_ones(
     assert all(row.metrics.faults for row in rows)
     assert [row.metrics.unplanned_timeouts for row in rows] == [0, 0]
     assert warnings(rows) == []
+
+
+async def test_an_unfaulted_call_in_a_timing_scenario_waits_patiently(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The CI flake: in a timing scenario, a call with no fault injected answered
+    # just past the short timeout, so counts changed between identical runs.
+    original = ApiDriver.create
+    seen: set[str] = set()
+
+    async def slow_first_call_of_each_run(
+        self: ApiDriver, opportunity: NewOpportunity, faults: Mapping[str, str]
+    ) -> str:
+        if opportunity.email not in seen and not faults:
+            seen.add(opportunity.email)
+            faults = {"slow_save": str(UNIT * 1.3)}
+        return await original(self, opportunity, faults)
+
+    monkeypatch.setattr(ApiDriver, "create", slow_first_call_of_each_run)
+    rows = await run_bench(replace(settings(tmp_path), scenarios=("drop_response",)))
+    naive, guarded = rows
+    assert [row.metrics.faults for row in rows] == [0, 0]
+    assert [row.metrics.unplanned_timeouts for row in rows] == [0, 0]
+    assert naive.outcomes[0].records == 1  # no timeout, so no retry
+    assert guarded.metrics.resolved_by_probe == 0

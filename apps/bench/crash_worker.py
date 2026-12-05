@@ -12,6 +12,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from apps.bench.drivers import Driver, api_driver, browser_driver
+from apps.bench.plan import InjectedFaults
 from apps.bench.runners import CRASH_LEASE_TTL, oncer_action
 from apps.demo_crm.client import NewOpportunity
 from oncer.store import SqliteStore
@@ -46,7 +47,9 @@ async def work(
             if point == "before_request":
                 print(READY, flush=True)
                 await asyncio.sleep(HANG_SECONDS)
-            return await driver.create(opportunity, {"drop_response": "true"})
+            # Hangs until the worker is killed; the short timeout never matters.
+            hang = InjectedFaults({"drop_response": "true"}, planned_timeout=True)
+            return await driver.create(opportunity, hang)
 
         if runner == "naive":
             await create(opportunity)
