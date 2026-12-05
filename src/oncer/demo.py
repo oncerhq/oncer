@@ -14,7 +14,9 @@ folder until the next run, so `oncer timeline last --demo` can show it.
 
 import argparse
 import asyncio
+import os
 import shutil
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -74,7 +76,7 @@ class DemoCrm:
         self.records.append(record)
         if self.creates == 1:
             await asyncio.sleep(self.timing.response_timeout)
-            raise TimeoutError(f"no response after {self.timing.response_timeout:g}s")
+            raise TimeoutError(f"no reply after {self.timing.response_timeout:g}s")
         return record.id
 
     def search(self, email: str) -> list[str]:
@@ -100,10 +102,18 @@ def _say(label: str, text: str) -> None:
     print(f"  {label:<{LABEL_WIDTH}} {text}", flush=True)
 
 
+def _colour(text: str, code: str) -> str:
+    # Only on a terminal, and never with NO_COLOR set (https://no-color.org).
+    if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
+        return text
+    return f"\033[{code}m{text}\033[0m"
+
+
 def _records_line(crm: DemoCrm, email: str) -> None:
     count = crm.count(email)
-    flag = "   <- duplicate" if count > 1 else ""
-    print(f"\n  Records for {email}: {count}{flag}", flush=True)
+    line = f"Records for {email}: {count}"
+    shown = _colour(f"{line}   <- duplicate", "1;31") if count > 1 else line
+    print(f"\n  {shown}", flush=True)
 
 
 async def _create_retrying(crm: DemoCrm, contact: Contact, *, check: bool) -> None:
@@ -161,7 +171,7 @@ async def _with_oncer(crm: DemoCrm, contact: Contact, ledger: Path) -> None:
     finally:
         await store.close()
     ref = f" ({result.external_ref})" if result.external_ref else ""
-    _say("result", f"{result.status}{ref}")
+    _say("result", _colour(f"{result.status}{ref}", "1;32"))
 
 
 async def run_demo(mode: Mode = "oncer", timing: Timing | None = None) -> None:
