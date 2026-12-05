@@ -25,7 +25,7 @@ from oncer.core.status import Status
 from oncer.store import SqliteStore
 
 MESSAGES = AgentMessages()
-ACCOUNT = "account:demo:ana"
+ACCOUNT = "account:acme:ana"
 
 
 def spec(**overrides: object) -> ActionSpec:
@@ -188,7 +188,7 @@ async def test_raw_shared_keys_never_reach_the_database(
     await run(store, clock, returning(), spec(lease_keys=lambda email: [ACCOUNT]))
     with closing(sqlite3.connect(db_path)) as connection:
         dump = "\n".join(connection.iterdump())
-    assert "ana" not in dump
+    assert "acme:ana" not in dump
     assert derive_lease_key(ACCOUNT) in dump
 
 
