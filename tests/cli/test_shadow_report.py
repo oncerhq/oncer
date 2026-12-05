@@ -372,7 +372,7 @@ async def test_races_and_everything_else_it_mentions(
     assert numbers["not_checked"] == {"not_imported": 1, "payload_mismatch": 1}
     text = (await cli("shadow-report", "--store", url, *PROBE)).out
     assert "      2 races (on 1 action)\n" in text
-    assert "no imported module declares the action" in text
+    assert "nothing declares the action. Fix: pass the module" in text
     assert "no longer fits the function's arguments" in text
     assert "1 calls would have waited for a busy shared resource" in text
     assert "1 calls reused an action's business keys with a different payload" in text

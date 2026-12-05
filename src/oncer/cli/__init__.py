@@ -7,8 +7,11 @@ import argparse
 import asyncio
 import logging
 import sys
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
+from pathlib import Path
+from types import ModuleType
 
 from oncer.cli.commands import (
     list_actions,
@@ -22,6 +25,7 @@ from oncer.cli.probing import import_modules
 from oncer.cli.shadow_report import build_report, render_report
 from oncer.cli.stores import CliError, open_store
 from oncer.core.status import Status
+from oncer.store.base import LedgerStore
 from oncer.store.errors import StoreError
 
 _EPILOG = (
@@ -52,17 +56,21 @@ def run() -> None:
 async def _dispatch(args: argparse.Namespace) -> None:
     now = datetime.now(UTC)
     since = _since(args, now)
+    if args.command == "mcp-proxy":
+        await _serve_mcp_proxy(args)
+        return
     if args.command == "shadow-report":
         if args.apply and not args.probe:
             raise CliError("--apply needs --probe: it applies what the probes found")
-        if args.probe and not args.imports:
+        if args.probe and not (args.imports or args.mcp_config):
             raise CliError(
-                "--probe needs --import MODULE: the module(s) that declare your"
-                " actions, so their probes can run"
+                "--probe needs --import MODULE (the module(s) that declare your"
+                " actions) or --mcp-config FILE (the MCP proxy's config), so the"
+                " probes can run"
             )
         if args.imports:
             import_modules(args.imports)
-    async with open_store(args.store) as opened:
+    async with open_store(args.store) as opened, AsyncExitStack() as probes:
         store = opened.store
         if args.command == "list":
             await list_actions(
@@ -87,6 +95,10 @@ async def _dispatch(args: argparse.Namespace) -> None:
             await recover_actions(store)
         else:
             assert since is not None  # shadow-report defaults to 7d
+            if args.probe and args.mcp_config:
+                await probes.enter_async_context(
+                    _mcp_probes(Path(args.mcp_config), store)
+                )
             report = await build_report(
                 store,
                 ledger=opened.label,
@@ -99,6 +111,47 @@ async def _dispatch(args: argparse.Namespace) -> None:
                 print_json(report.model_dump(mode="json"))
             else:
                 print("\n".join(render_report(report)))
+
+
+async def _serve_mcp_proxy(args: argparse.Namespace) -> None:
+    run = _mcp_proxy_module()
+    from oncer.mcp_proxy.config import ConfigError
+
+    try:
+        await run.serve(Path(args.config), store=args.store, shadow=args.shadow)
+    except ConfigError as error:
+        raise CliError(str(error)) from None
+    except OSError as error:
+        raise CliError(f"couldn't start the upstream server: {error}") from None
+
+
+@asynccontextmanager
+async def _mcp_probes(path: Path, store: LedgerStore) -> AsyncIterator[None]:
+    """Declare the proxy's write tools, with probes over a read-only session."""
+    run = _mcp_proxy_module()
+    from oncer.mcp_proxy.config import ConfigError, load_config
+
+    try:
+        config = load_config(path)
+        # Bound for the whole report: it finds them through a weak registry.
+        async with run.open_probes(config, store) as _declared:
+            yield
+    except ConfigError as error:
+        raise CliError(str(error)) from None
+    except OSError as error:
+        raise CliError(f"couldn't start the upstream server: {error}") from None
+
+
+def _mcp_proxy_module() -> ModuleType:
+    try:
+        from oncer.mcp_proxy import run
+    except ImportError as error:
+        if (error.name or "").split(".")[0] in ("mcp", "mcp_types", "httpx2"):
+            raise CliError(
+                "the MCP proxy needs the mcp extra: pip install 'oncer[mcp]'"
+            ) from None
+        raise
+    return run
 
 
 def _since(args: argparse.Namespace, now: datetime) -> Since | None:
@@ -171,7 +224,26 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="with --probe: move UNKNOWN actions as enforce mode would",
     )
+    report.add_argument(
+        "--mcp-config",
+        metavar="FILE",
+        help="the MCP proxy's config: --probe runs its probe tools (never writes)",
+    )
     _json(report)
+
+    proxy = _command(
+        commands,
+        "mcp-proxy",
+        "Run the local MCP proxy: writes in --config go through the ledger.",
+        store_help="ledger URL (default: the config's store, else ONCER_STORE,"
+        " else ./oncer.db; created if missing)",
+    )
+    proxy.add_argument("--config", required=True, help="the proxy's TOML config")
+    proxy.add_argument(
+        "--shadow",
+        action="store_true",
+        help="record what Oncer would do, but forward every call unchanged",
+    )
 
     _command(commands, "recover", "Move actions stuck by a dead worker to UNKNOWN.")
     return parser
@@ -181,9 +253,10 @@ def _command(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
     name: str,
     summary: str,
+    store_help: str = "ledger URL (default: ONCER_STORE)",
 ) -> argparse.ArgumentParser:
     command = commands.add_parser(name, help=summary, description=summary)
-    command.add_argument("--store", help="ledger URL (default: ONCER_STORE)")
+    command.add_argument("--store", help=store_help)
     return command
 
 
