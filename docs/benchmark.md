@@ -48,7 +48,7 @@ up in search only after a delay (2 seconds). Only Oncer's search wait
 
 A probe can't see a record before the system shows it, so set `visibility_delay`
 to at least the system's delay, or run [shadow mode](shadow-mode.md) first to
-measure it.
+check whether your wait is long enough.
 
 With the short wait, every probe misses a record that exists: Oncer retries,
 creating duplicates, and if all three attempts time out it reports `FAILED` for a

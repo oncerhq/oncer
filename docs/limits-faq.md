@@ -23,7 +23,7 @@
   [Choosing a key](keys.md).
 - **Clocks.** The visibility wait compares times written by different processes.
   If two machines' clocks disagree, the wait can be shorter or longer than set.
-- **Python only**, for now. Agents in other languages can use the
+- **Python only.** Agents in other languages can use the
   [MCP proxy](mcp-proxy.md).
 
 ## FAQ
@@ -51,5 +51,5 @@ Oncer doesn't care what called it.
 **Can I change what the agent is told?** Yes:
 `oncer.configure(agent_messages=oncer.AgentMessages(committed=...))`.
 
-**What about undoing a write?** Out of scope for now. Oncer makes sure a write
+**What about undoing a write?** Oncer makes sure a write
 happens once; it doesn't roll one back.

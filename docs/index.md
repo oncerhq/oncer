@@ -24,5 +24,5 @@ oncer demo
 - [Benchmark](benchmark.md): 601 duplicates from naive retries, 0 with Oncer.
 - [Limits and FAQ](limits-faq.md): what Oncer can't do.
 
-Oncer is open source (Apache-2.0) and stays that way. The code is on
+Oncer is open source (Apache-2.0). The code is on
 [GitHub](https://github.com/oncerhq/oncer).
