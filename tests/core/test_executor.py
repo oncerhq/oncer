@@ -144,6 +144,38 @@ async def test_rerun_of_committed_action_returns_stored_result_without_calling(
     assert result.external_ref == "c_1"
 
 
+async def test_result_evidence_keeps_a_redacted_copy_of_the_value(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    def keep(value: object) -> object:
+        return {"saved": value}
+
+    action = spec(result_evidence=keep)
+    first = await run(store, clock, Recorder({"id": "c_1", "phone": PHONE}), action)
+    assert first.evidence == {"saved": {"id": "c_1", "phone": REDACTED}}
+
+    again = await run(store, clock, Recorder(), action)
+    assert (again.value, again.evidence) == (None, first.evidence)
+    row = await store.get(first.action_id)
+    assert PHONE not in str(row.evidence)
+
+
+async def test_a_broken_result_evidence_function_still_commits(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    def broken(value: object) -> object:
+        raise KeyError("id")
+
+    result = await run(store, clock, Recorder(), spec(result_evidence=broken))
+    assert (result.status, result.evidence) == (Status.COMMITTED, None)
+    [succeeded] = [
+        e
+        for e in await store.events(result.action_id)
+        if e.type is EventType.ATTEMPT_SUCCEEDED
+    ]
+    assert succeeded.data == {"attempt": 1, "result_evidence_error": "KeyError"}
+
+
 async def test_committed_action_with_a_new_payload_conflicts(
     store: SqliteStore, clock: FakeClock
 ) -> None:

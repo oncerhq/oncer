@@ -16,7 +16,13 @@ from oncer.core.leases import acquire
 from oncer.core.ledger import apply_trigger, new_intent, reconcile_payload
 from oncer.core.models import ActionPatch, ActionRow, EventType, Mode, NewEvent
 from oncer.core.payload import Call
-from oncer.core.redact import RedactedText, redact, redact_text, sensitive_values
+from oncer.core.redact import (
+    RedactedJson,
+    RedactedText,
+    redact,
+    redact_text,
+    sensitive_values,
+)
 from oncer.core.results import AgentMessages, OncerResult, ProbeResult, ResultReason
 from oncer.core.spec import ActionSpec
 from oncer.core.status import Status, Trigger
@@ -155,11 +161,16 @@ class Executor(Generic[T]):
 
     async def _after_success(self, row: ActionRow, value: T) -> OncerResult[T]:
         external_ref, ref_error = self._external_ref(value)
+        evidence, evidence_error = self._result_evidence(value)
         data: dict[str, object] = {"attempt": row.attempts}
         if ref_error is not None:
             data["external_ref_error"] = ref_error
+        if evidence_error is not None:
+            data["result_evidence_error"] = evidence_error
         await self._event(row, EventType.ATTEMPT_SUCCEEDED, data)
-        patch = ActionPatch(external_ref=external_ref, resolved_by="response")
+        patch = ActionPatch(
+            external_ref=external_ref, evidence=evidence, resolved_by="response"
+        )
         try:
             row = await self._apply(
                 row, Status.IN_FLIGHT, Trigger.RESPONSE_SUCCEEDED, patch
@@ -349,6 +360,17 @@ class Executor(Generic[T]):
             logger.warning("oncer: external_ref raised %s", type(error).__name__)
             return None, type(error).__name__
         return (None if ref is None else str(ref)), None
+
+    def _result_evidence(self, value: T) -> tuple[RedactedJson | None, str | None]:
+        if self.spec.result_evidence is None:
+            return None, None
+        try:
+            kept = self._jsonable(self.spec.result_evidence(value))
+        except Exception as error:
+            # The call succeeded; a broken extractor must not hide that.
+            logger.warning("oncer: result_evidence raised %s", type(error).__name__)
+            return None, type(error).__name__
+        return redact(kept, self.spec.sensitive_fields), None
 
     @staticmethod
     def _jsonable(value: object) -> object:
