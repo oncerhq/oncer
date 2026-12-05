@@ -70,7 +70,9 @@ SCENARIOS: tuple[Scenario, ...] = (
         "Misconfigured: search wait shorter than the system's delay",
         "fault",
         "drop_response",
-        crm_visibility=2.0,
+        # 2.5, not 2.0: a whole number of timeouts lands a probe on the moment a
+        # record turns visible, and the outcome becomes a race.
+        crm_visibility=2.5,
         oncer_visibility=1.0,
         misconfigured=True,
     ),

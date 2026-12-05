@@ -343,7 +343,7 @@ Across 8 scenarios × 100 runs (20% of calls faulted, excluding the misconfigure
 | Request lost before save | 0 / 1 | 0 / 1 / 0 |
 | Crash mid-call, then restart | 9 / 0 | 0 / 0 / 0 |
 | Search lags behind saves | 16 / 0 | 0 / 0 / 0 |
-| Misconfigured: search wait shorter than the system's delay | 16 / 0 | 13 / 0 / 0 |
+| Misconfigured: search wait shorter than the system's delay | 16 / 0 | 16 / 0 / 0 |
 
 "Lost" means the run ended with no record; Oncer reported every one of its lost runs
 to the agent as `FAILED`. The last row is deliberately misconfigured: Oncer's search
