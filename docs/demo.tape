@@ -3,15 +3,16 @@
 Output docs/demo.gif
 Output docs/demo.mp4
 
-# Brand colours: change them here only. MarginFill is the frame; the theme's green
-# (the accent) colours COMMITTED in the demo's output. Each appears once.
-Set MarginFill "#0F2A21"
-Set Theme { "name": "Oncer", "background": "#0B1612", "foreground": "#E6EDEA", "cursor": "#E6EDEA", "selection": "#1F3A30", "black": "#0B1612", "red": "#F87171", "green": "#6EE7B7", "yellow": "#FCD34D", "blue": "#93C5FD", "magenta": "#C4B5FD", "cyan": "#67E8F9", "white": "#E6EDEA", "brightBlack": "#5B6B65", "brightRed": "#FCA5A5", "brightGreen": "#A7F3D0", "brightYellow": "#FDE68A", "brightBlue": "#BFDBFE", "brightMagenta": "#DDD6FE", "brightCyan": "#A5F3FC", "brightWhite": "#FFFFFF" }
+# Colours, from the oncer.dev demo panel. MarginFill is the site's background; the
+# accent (green) marks COMMITTED and the one-record line, red the duplicates,
+# yellow the timeouts.
+Set MarginFill "#0A0A0A"
+Set Theme { "name": "Oncer", "background": "#111111", "foreground": "#EDEDED", "cursor": "#EDEDED", "selection": "#2A2A2A", "black": "#1A1A1A", "red": "#F87171", "green": "#6EE7B7", "yellow": "#FBBF24", "blue": "#93C5FD", "magenta": "#C4B5FD", "cyan": "#7CC4F5", "white": "#EDEDED", "brightBlack": "#6B6B6B", "brightRed": "#F87171", "brightGreen": "#6EE7B7", "brightYellow": "#FBBF24", "brightBlue": "#93C5FD", "brightMagenta": "#C4B5FD", "brightCyan": "#7CC4F5", "brightWhite": "#FFFFFF" }
 
 Set Shell "bash"
 Set FontSize 20
 Set Width 1200
-Set Height 720
+Set Height 680
 Set Padding 24
 Set Margin 40
 Set WindowBar Colorful
