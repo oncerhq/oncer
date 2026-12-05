@@ -180,7 +180,7 @@ def test_values_with_surrounding_spaces_are_kept_as_is() -> None:
 
 def test_lease_key_golden_vector() -> None:
     # Pinned: changing it would let old and new workers lock different keys.
-    assert derive_lease_key("account:demo:ana") == "res_bu4hfv7nrrq3y4l3wu6wwihg5k"
+    assert derive_lease_key("account:acme:ana") == "res_a4f5g7di4hoe6likq7sk7icscg"
 
 
 def test_lease_keys_are_hashed_stable_and_distinct() -> None:
