@@ -92,6 +92,9 @@ async def test_shadow_report_counts_a_proxy_ledger(
     )
     assert report["calls"] == {"repeat_calls": 1, "races": 0, "uncertain_writes": 1}
     assert report["actions_recorded"] == 3
+    # The repeat call's example names the record its write produced.
+    [repeat] = report["examples"]["repeat_calls"]
+    assert report["example_refs"][repeat].startswith("r_")
 
 
 @pytest.mark.slow

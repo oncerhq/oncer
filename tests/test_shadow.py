@@ -466,3 +466,39 @@ async def test_lease_lost_mid_call_keeps_the_result_and_records_it(
     assert [e.data for e in events if e.type is EventType.LEASE_LOST] == [
         {"outcome": "succeeded"}
     ]
+
+
+async def test_records_the_external_ref_and_returns_the_same_object(
+    store: SqliteStore,
+) -> None:
+    created = {"id": 42, "phone": PHONE}
+    snapshot = dict(created)
+    counter = Counter(created)
+    action = shadow(counter, store, external_ref=lambda result: result["id"])
+
+    returned = await action("ana@example.com")
+
+    assert returned is created and created == snapshot  # read, never changed
+    assert counter.calls == 1
+    (row,) = await store.list(ListFilter())
+    assert (row.status, row.external_ref) == (Status.COMMITTED, "42")
+
+
+async def test_a_broken_external_ref_still_returns_the_result(
+    store: SqliteStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    created = {"phone": PHONE}
+    counter = Counter(created)
+
+    def missing(result: object) -> str:
+        raise KeyError(PHONE)
+
+    returned = await shadow(counter, store, external_ref=missing)("ana@example.com")
+
+    assert returned is created and counter.calls == 1
+    (row,) = await store.list(ListFilter())
+    assert (row.status, row.external_ref) == (Status.COMMITTED, None)
+    events = await store.events(row.action_id)
+    succeeded = [e for e in events if e.type is EventType.ATTEMPT_SUCCEEDED]
+    assert succeeded[0].data == {"attempt": 1, "external_ref_error": "KeyError"}
+    assert PHONE not in caplog.text
