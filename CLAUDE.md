@@ -23,7 +23,7 @@ The full spec is in `docs/BUILD_PLAN.md`. Read it before starting any milestone.
 - Browser tests need Chromium once: `uv run playwright install chromium` (they're skipped without it)
 - First-run demo (core only, ~30s): `uv run python -m oncer.demo` (`--no-pause` skips the pauses)
 - CLI: `uv run oncer --help` (`list`, `timeline`, `resolve`, `recover`, `shadow-report`, `mcp-proxy`)
-- MCP proxy against the demo CRM: start the CRM, then `uv run oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml` (the demo CRM alone as an MCP server: `uv run python -m apps.demo_crm.mcp_server`)
+- MCP proxy against the demo CRM: start the CRM, then `uv run --extra mcp oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml` (the demo CRM alone as an MCP server: `uv run --extra mcp python -m apps.demo_crm.mcp_server`). Plain `uv run` drops extras, so keep `--extra mcp`.
 - Demo CRM: `uv run python -m apps.demo_crm` (http://127.0.0.1:8100, login demo/demo)
 - Benchmark (offline): `uv run python -m apps.bench` (`--browser` drives the UI; needs Chromium)
 

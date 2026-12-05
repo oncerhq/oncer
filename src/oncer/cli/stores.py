@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -47,7 +48,10 @@ async def open_store(url: str | None) -> AsyncIterator[OpenStore]:
                 f"no ledger at {resolved}; pass --store or set ONCER_STORE to the"
                 " ledger your agent uses"
             )
-        store = await SqliteStore.open(path)
+        try:
+            store = await SqliteStore.open(path)
+        except sqlite3.Error as error:
+            raise CliError(f"can't open the ledger at {resolved}: {error}") from error
         label = str(resolved)
     try:
         yield OpenStore(store=store, label=label)

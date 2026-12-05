@@ -207,7 +207,9 @@ oncer mcp-proxy --config oncer-mcp.toml  # the MCP proxy (see Use with MCP)
 ```
 
 Every command reads the ledger from `--store`, else `ONCER_STORE`, else
-`./oncer.db`, and never creates one (except `mcp-proxy`, which writes to it). `--json` prints machine-readable output for
+`./oncer.db`, and never creates one (except `mcp-proxy`, which writes to it). A
+store is a file path (`oncer.db`, `~/ledgers/oncer.db`), a `sqlite:///` URL or a
+`postgresql://` URL. Errors are one line; add `--debug` to see the traceback. `--json` prints machine-readable output for
 `list`, `timeline` and `shadow-report`.
 
 `shadow-report` counts the repeat calls, races and uncertain writes Oncer would
@@ -235,7 +237,8 @@ oncer mcp-proxy --config oncer-mcp.toml            # add --shadow to only record
 ```
 
 ```toml
-store = "sqlite:///oncer.db"
+store = "oncer.db"             # a file path, or postgresql://...
+mode = "enforce"               # the default; "shadow" only records
 
 [upstream]                     # a command (stdio), or url = "https://..." (+ headers)
 command = "npx"
@@ -276,8 +279,12 @@ it; by default only the reference is kept), and `inject_key`
 (`{ argument = "idempotency_key", meta = true }`) for servers that accept
 idempotency keys.
 
-Start with `--shadow` (or `mode = "shadow"`): every call is forwarded unchanged and
-recorded. After a week, `oncer shadow-report --probe --mcp-config oncer-mcp.toml`
+On startup the proxy prints one line on stderr saying which mode it's in:
+`oncer mcp-proxy: enforcing (ledger: ...)`, or `oncer mcp-proxy: SHADOW MODE:
+observing only, nothing is blocked (...)`. `oncer list` shows each action's mode.
+
+To try it on a live agent first, use `--shadow` (or `mode = "shadow"`): every call is
+forwarded unchanged and recorded. After a week, `oncer shadow-report --probe --mcp-config oncer-mcp.toml`
 tells you how many duplicates you actually had; it runs only the probe tools. Set
 `store_payload = true` for that.
 
@@ -306,8 +313,13 @@ without matching structured content. So when a repeat or a probe can't show the
 original result, the reply is marked as an error and says the write did happen.
 Set `store_result = true` to return the kept (redacted) result instead.
 
-`examples/mcp_proxy/` has a working config for the demo CRM's MCP server
-(`python -m apps.demo_crm.mcp_server`).
+`examples/mcp_proxy/` has a working config for the demo CRM's MCP server. From a
+checkout of this repository:
+
+```bash
+uv run python -m apps.demo_crm                    # the CRM (http://127.0.0.1:8100)
+uv run --extra mcp oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml
+```
 
 ## Benchmark
 

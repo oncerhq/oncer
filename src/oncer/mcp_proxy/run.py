@@ -1,26 +1,33 @@
 """Starting the proxy: connect the upstream, guard the writes, serve over stdio."""
 
 import os
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import sqlite3
+import sys
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import anyio
 from mcp import Client
+from mcp.client.session import LoggingFnT, MessageHandlerFnT
 from mcp.server.lowlevel import Server
 from mcp.server.models import InitializationOptions
 from mcp.server.stdio import stdio_server
 from mcp_types import PaginatedRequestParams, Tool
 
 from oncer import config as oncer_config
+from oncer.config import parse_sqlite_url
 from oncer.core.models import Mode
 from oncer.core.results import AgentMessages
 from oncer.mcp_proxy.config import ConfigError, ProxyConfig, load_config
 from oncer.mcp_proxy.server import Downstream, build_server
-from oncer.mcp_proxy.upstream import UpstreamTarget, open_upstream
+from oncer.mcp_proxy.upstream import UpstreamTarget, open_upstream, start_failure
 from oncer.mcp_proxy.writes import GuardedWrite
 from oncer.store.base import LedgerStore
+from oncer.store.urls import is_postgres_url, mask_url
+
+StoreOpener = Callable[[], Awaitable[LedgerStore]]
 
 
 @dataclass(frozen=True)
@@ -35,47 +42,45 @@ class RunningProxy:
 @asynccontextmanager
 async def open_proxy(
     config: ProxyConfig,
-    store: LedgerStore,
+    store: LedgerStore | StoreOpener,
     mode: Mode,
     *,
     upstream: UpstreamTarget | None = None,
     messages: AgentMessages | None = None,
 ) -> AsyncIterator[RunningProxy]:
-    """Connect to the upstream and build the proxy server in front of it."""
+    """Connect to the upstream and build the proxy server in front of it.
+
+    Pass an opener as `store` to open the ledger only once the upstream checks out:
+    a typo in the config then creates no ledger.
+    """
     downstream = Downstream()
-    problem: ConfigError | None = None
-    async with open_upstream(
-        upstream or config.upstream,
+    target = upstream or config.upstream
+    async with _connected(
+        target,
+        config,
         logging_callback=downstream.on_upstream_log,
         message_handler=downstream.on_upstream_message,
-    ) as client:
-        try:
-            tools = await check_tools_exist(client, config)
-        except ConfigError as error:
-            # Raised after the session closes, so it isn't wrapped in a task group.
-            problem = error
-        else:
-            writes = {
-                write.tool: GuardedWrite(
-                    write,
-                    client,
-                    store,
-                    mode,
-                    messages or AgentMessages(),
-                    output_schema=tools[write.tool].output_schema,
-                )
-                for write in config.write
-            }
-            server, options = build_server(client, writes, downstream)
-            async with anyio.create_task_group() as relaying:
-                relaying.start_soon(downstream.relay, client)
-                try:
-                    yield RunningProxy(server, options, writes)
-                finally:
-                    relaying.cancel_scope.cancel()
-                    _close(writes)
-    if problem is not None:
-        raise problem
+    ) as (client, tools):
+        ledger = await store() if callable(store) else store
+        writes = {
+            write.tool: GuardedWrite(
+                write,
+                client,
+                ledger,
+                mode,
+                messages or AgentMessages(),
+                output_schema=tools[write.tool].output_schema,
+            )
+            for write in config.write
+        }
+        server, options = build_server(client, writes, downstream)
+        async with anyio.create_task_group() as relaying:
+            relaying.start_soon(downstream.relay, client)
+            try:
+                yield RunningProxy(server, options, writes)
+            finally:
+                relaying.cancel_scope.cancel()
+                _close(writes)
 
 
 @asynccontextmanager
@@ -90,28 +95,51 @@ async def open_probes(
     For `oncer shadow-report --mcp-config`: declaring them lets the report find
     each action's probe; hold the returned dict while the report runs.
     """
-    problem: ConfigError | None = None
-    async with open_upstream(upstream or config.upstream) as client:
+    async with _connected(upstream or config.upstream, config) as (client, _tools):
+        writes = {
+            write.tool: GuardedWrite(
+                write,
+                client,
+                store,
+                Mode.SHADOW,
+                AgentMessages(),
+                writes_allowed=False,
+            )
+            for write in config.write
+        }
         try:
-            await check_tools_exist(client, config)
+            yield writes
+        finally:
+            _close(writes)
+
+
+@asynccontextmanager
+async def _connected(
+    target: UpstreamTarget,
+    config: ProxyConfig,
+    *,
+    logging_callback: LoggingFnT | None = None,
+    message_handler: MessageHandlerFnT | None = None,
+) -> AsyncIterator[tuple[Client, dict[str, Tool]]]:
+    """A checked upstream session. Startup problems are raised after the session
+    closes, so they arrive as themselves, not inside a task group's ExceptionGroup."""
+    problem: Exception | None = None
+    async with AsyncExitStack() as stack:
+        try:
+            client = await stack.enter_async_context(
+                open_upstream(
+                    target,
+                    logging_callback=logging_callback,
+                    message_handler=message_handler,
+                )
+            )
+            tools = await check_tools_exist(client, config)
         except ConfigError as error:
             problem = error
+        except Exception as error:
+            problem = start_failure(target, error)
         else:
-            writes = {
-                write.tool: GuardedWrite(
-                    write,
-                    client,
-                    store,
-                    Mode.SHADOW,
-                    AgentMessages(),
-                    writes_allowed=False,
-                )
-                for write in config.write
-            }
-            try:
-                yield writes
-            finally:
-                _close(writes)
+            yield client, tools
     if problem is not None:
         raise problem
 
@@ -151,6 +179,19 @@ def _close(writes: dict[str, GuardedWrite]) -> None:
         write.close()
 
 
+def mode_line(mode: Mode, url: str) -> str:
+    """The startup line saying whether anything will be blocked."""
+    ledger = (
+        mask_url(url) if is_postgres_url(url) else str(parse_sqlite_url(url).resolve())
+    )
+    if mode is Mode.SHADOW:
+        return (
+            "oncer mcp-proxy: SHADOW MODE: observing only, nothing is blocked"
+            f" (ledger: {ledger})"
+        )
+    return f"oncer mcp-proxy: enforcing (ledger: {ledger})"
+
+
 def store_url(cli_store: str | None, config: ProxyConfig) -> str:
     """--store, else the config's store, else ONCER_STORE, else ./oncer.db."""
     return (
@@ -165,13 +206,21 @@ async def serve(config_path: Path, *, store: str | None, shadow: bool) -> None:
     """Run the proxy over stdio until the client disconnects."""
     config = load_config(config_path)
     mode = Mode.SHADOW if shadow or config.mode == "shadow" else Mode.ENFORCE
-    oncer_config.configure(store=store_url(store, config))
+    url = store_url(store, config)
+    oncer_config.configure(store=url)
+
+    async def open_ledger() -> LedgerStore:
+        try:
+            return await oncer_config.current_store()
+        except sqlite3.Error as error:
+            path = parse_sqlite_url(url).resolve()
+            raise ConfigError(f"can't open the ledger at {path}: {error}") from error
+
     try:
-        ledger = await oncer_config.current_store()
-        async with (
-            open_proxy(config, ledger, mode) as proxy,
-            stdio_server() as (read, write),
-        ):
-            await proxy.server.run(read, write, proxy.options)
+        async with open_proxy(config, open_ledger, mode) as proxy:
+            # stdout belongs to the protocol; the person reads stderr.
+            print(mode_line(mode, url), file=sys.stderr, flush=True)
+            async with stdio_server() as (read, write):
+                await proxy.server.run(read, write, proxy.options)
     finally:
         await oncer_config.close_current_store()

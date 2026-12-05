@@ -166,30 +166,64 @@ async def test_shadow_forwards_everything_and_the_report_matches(
     assert report["checks"]["uncertain_writes"]["one_record"] == 1
 
 
-async def test_startup_problems_exit_with_one_line(tmp_path: Path) -> None:
-    state = FakeState(tmp_path / "crm.db")
-    config = write_config(tmp_path, state, probe=True)
-    config.write_text(config.read_text().replace('"create_record"', '"create_recrod"'))
+async def run_proxy(*args: str) -> tuple[int | None, str, str]:
+    """`oncer mcp-proxy ARGS` with no client: it starts, then sees stdin close."""
     process = await asyncio.create_subprocess_exec(
         sys.executable,
         "-m",
         "oncer.cli",
         "mcp-proxy",
-        "--config",
-        str(config),
-        "--store",
-        f"sqlite:///{tmp_path / 'l.db'}",
+        *args,
         cwd=REPO,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     out, err = await asyncio.wait_for(process.communicate(), 30)
-    assert process.returncode == 1
-    assert out == b""  # stdout belongs to the protocol
-    assert (
-        err.decode()
-        .strip()
-        .splitlines()[-1]
-        .startswith("oncer: the upstream offers no tool named create_recrod")
+    return process.returncode, out.decode(), err.decode()
+
+
+async def test_startup_problems_exit_with_one_line(tmp_path: Path) -> None:
+    state = FakeState(tmp_path / "crm.db")
+    config = write_config(tmp_path, state, probe=True)
+    misspelt = tmp_path / "misspelt.toml"
+    misspelt.write_text(
+        config.read_text().replace('"create_record"', '"create_recrod"')
     )
+    (tmp_path / "dir.db").mkdir()
+    cases = [
+        (misspelt, str(tmp_path / "l.db"), "oncer: the upstream offers no tool named"),
+        (config, str(tmp_path / "dir.db"), "oncer: can't open the ledger at "),
+        (config, "mysql://u:hunter2@db/x", "oncer: unsupported store URL"),
+    ]
+    for path, store, start in cases:
+        code, out, err = await run_proxy("--config", str(path), "--store", store)
+        assert code == 1
+        assert out == ""  # stdout belongs to the protocol
+        assert len(err.splitlines()) == 1, err
+        assert err.startswith(start), err
+        assert "hunter2" not in err
+    assert not (tmp_path / "l.db").exists()  # no ledger for a config that failed
+
+
+@pytest.mark.parametrize(
+    ("flag", "line"),
+    [
+        ((), "oncer mcp-proxy: enforcing (ledger: {path})"),
+        (
+            ("--shadow",),
+            "oncer mcp-proxy: SHADOW MODE: observing only, nothing is blocked"
+            " (ledger: {path})",
+        ),
+    ],
+)
+async def test_the_mode_is_announced_on_stderr(
+    tmp_path: Path, flag: tuple[str, ...], line: str
+) -> None:
+    config = write_config(tmp_path, FakeState(tmp_path / "crm.db"), probe=True)
+    ledger = tmp_path / "l.db"
+    code, out, err = await run_proxy(
+        "--config", str(config), "--store", str(ledger), *flag
+    )
+    assert (code, out) == (0, "")
+    assert line.format(path=ledger.resolve()) in err.splitlines()

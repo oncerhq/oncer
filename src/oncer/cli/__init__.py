@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import logging
 import sys
+import traceback
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
@@ -42,10 +43,39 @@ def main(argv: Sequence[str] | None = None) -> int:
         logging.basicConfig(level=logging.WARNING, format="%(message)s")
     try:
         asyncio.run(_dispatch(args))
-    except (CliError, StoreError) as error:
-        print(f"oncer: {error}", file=sys.stderr)
+    except Exception as error:
+        if args.debug:
+            traceback.print_exc()
+        print(f"oncer: {_one_line(_innermost(error))}", file=sys.stderr)
         return 1
     return 0
+
+
+def _innermost(error: BaseException) -> BaseException:
+    # Task groups wrap a single failure in an ExceptionGroup; show the failure.
+    while isinstance(error, BaseExceptionGroup) and len(error.exceptions) == 1:
+        error = error.exceptions[0]
+    return error
+
+
+def _one_line(error: BaseException) -> str:
+    if isinstance(error, _EXPLAINED):
+        text = " ".join(str(error).split())
+        return text or type(error).__name__
+    # Other messages may quote stored values; --debug shows them.
+    return (
+        f"unexpected error ({type(error).__name__}); run again with --debug for"
+        " the details"
+    )
+
+
+# Errors whose messages are written to be read: no payloads, passwords masked.
+_EXPLAINED: tuple[type[BaseException], ...] = (
+    CliError,
+    StoreError,
+    ValueError,
+    OSError,
+)
 
 
 def run() -> None:
@@ -116,13 +146,16 @@ async def _dispatch(args: argparse.Namespace) -> None:
 async def _serve_mcp_proxy(args: argparse.Namespace) -> None:
     run = _mcp_proxy_module()
     from oncer.mcp_proxy.config import ConfigError
+    from oncer.mcp_proxy.upstream import UpstreamStartError
 
     try:
         await run.serve(Path(args.config), store=args.store, shadow=args.shadow)
-    except ConfigError as error:
-        raise CliError(str(error)) from None
-    except OSError as error:
-        raise CliError(f"couldn't start the upstream server: {error}") from None
+    except Exception as error:
+        # Raised inside the server's task group, they arrive wrapped.
+        problem = _innermost(error)
+        if isinstance(problem, ConfigError | UpstreamStartError):
+            raise CliError(str(problem)) from error
+        raise
 
 
 @asynccontextmanager
@@ -130,16 +163,15 @@ async def _mcp_probes(path: Path, store: LedgerStore) -> AsyncIterator[None]:
     """Declare the proxy's write tools, with probes over a read-only session."""
     run = _mcp_proxy_module()
     from oncer.mcp_proxy.config import ConfigError, load_config
+    from oncer.mcp_proxy.upstream import UpstreamStartError
 
     try:
         config = load_config(path)
         # Bound for the whole report: it finds them through a weak registry.
         async with run.open_probes(config, store) as _declared:
             yield
-    except ConfigError as error:
-        raise CliError(str(error)) from None
-    except OSError as error:
-        raise CliError(f"couldn't start the upstream server: {error}") from None
+    except (ConfigError, UpstreamStartError) as error:
+        raise CliError(str(error)) from error
 
 
 def _mcp_proxy_module() -> ModuleType:
@@ -168,6 +200,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="oncer", description="Inspect and settle the Oncer ledger.", epilog=_EPILOG
     )
+    _debug(parser, default=False)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     listing = _command(commands, "list", "List actions, newest first.")
@@ -257,7 +290,18 @@ def _command(
 ) -> argparse.ArgumentParser:
     command = commands.add_parser(name, help=summary, description=summary)
     command.add_argument("--store", help=store_help)
+    _debug(command, default=argparse.SUPPRESS)
     return command
+
+
+def _debug(parser: argparse.ArgumentParser, *, default: object) -> None:
+    # SUPPRESS on subcommands: `oncer --debug list` must not be reset by `list`.
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        default=default,
+        help="on an error, show the full traceback",
+    )
 
 
 def _json(command: argparse.ArgumentParser) -> None:

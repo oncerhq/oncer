@@ -26,6 +26,7 @@ from mcp_types import (
 import oncer
 from oncer.core.failures import DefinitiveFailure, ErrorClass
 from oncer.mcp_proxy.config import UpstreamConfig
+from oncer.store.urls import mask_url
 
 # A Server runs the upstream in-process (tests); a config connects to a real one.
 UpstreamTarget = UpstreamConfig | Server | MCPServer
@@ -61,6 +62,36 @@ class NotAToolResultError(DefinitiveFailure):
         )
         self.reply = reply if isinstance(reply, InputRequiredResult) else None
         """Shadow mode passes an input request through as it came."""
+
+
+class UpstreamStartError(Exception):
+    """The upstream server couldn't be started or connected to."""
+
+
+def describe_upstream(target: "UpstreamTarget") -> str:
+    """How to name the upstream in an error: its command or URL, never headers."""
+    if isinstance(target, UpstreamConfig):
+        if target.command is not None:
+            return " ".join([target.command, *target.args])
+        return mask_url(target.url or "")
+    return "the in-process server"
+
+
+def start_failure(target: "UpstreamTarget", error: BaseException) -> UpstreamStartError:
+    """One readable line for an upstream that wouldn't start."""
+    while isinstance(error, BaseExceptionGroup) and len(error.exceptions) == 1:
+        error = error.exceptions[0]
+    # The SDK's and the OS's messages are about the connection, not the data.
+    reason = (
+        str(error)
+        if isinstance(error, MCPError | OSError) and str(error)
+        else type(error).__name__
+    )
+    failure = UpstreamStartError(
+        f"couldn't start the upstream server ({describe_upstream(target)}): {reason}"
+    )
+    failure.__cause__ = error  # shown by --debug
+    return failure
 
 
 class ResultNotJsonError(ValueError):

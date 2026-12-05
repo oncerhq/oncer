@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import re
 import weakref
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
@@ -19,6 +20,7 @@ from oncer.store.urls import is_postgres_url, mask_url, split_postgres_url
 
 DEFAULT_STORE_URL = "sqlite:///oncer.db"
 _SQLITE_PREFIX = "sqlite:///"
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]+:")
 
 logger = logging.getLogger("oncer")
 
@@ -53,8 +55,9 @@ def configure(
 ) -> None:
     """Set the global store, mode and agent messages. Call it before the first action.
 
-    `store` is a URL (`sqlite:///relative.db`, `sqlite:////absolute.db`,
-    `postgresql://user:password@host/db`) or a store instance. Unset values fall
+    `store` is a file path (`oncer.db`, `~/ledgers/oncer.db`), a URL
+    (`sqlite:////absolute.db`, `postgresql://user:password@host/db`) or a store
+    instance. Unset values fall
     back to ONCER_STORE / ONCER_MODE, then defaults.
     """
     if isinstance(store, str):
@@ -121,13 +124,29 @@ def check_store_url(url: str) -> None:
 
 
 def parse_sqlite_url(url: str) -> Path:
-    """Return the database path in a `sqlite:///...` URL, or raise ValueError."""
-    if not url.startswith(_SQLITE_PREFIX) or len(url) == len(_SQLITE_PREFIX):
+    """The SQLite file a store setting names, or ValueError.
+
+    `sqlite:///relative.db`, `sqlite:////absolute.db`, or a plain file path
+    (relative, absolute, or starting with ~).
+    """
+    if url.startswith(_SQLITE_PREFIX):
+        path = url[len(_SQLITE_PREFIX) :]
+    elif _has_scheme(url) or not url.strip():
         raise ValueError(
-            f"unsupported store URL {mask_url(url)!r}; use sqlite:///relative.db,"
-            " sqlite:////absolute/path.db or postgresql://user@host/database"
+            f"unsupported store URL {mask_url(url)!r}; use a file path (oncer.db),"
+            " sqlite:///relative.db, sqlite:////absolute/path.db or"
+            " postgresql://user@host/database"
         )
-    return Path(url[len(_SQLITE_PREFIX) :])
+    else:
+        path = url
+    if not path:
+        raise ValueError("the SQLite store URL has no file path: sqlite:///oncer.db")
+    return Path(path).expanduser()
+
+
+def _has_scheme(url: str) -> bool:
+    # One letter before the colon is a Windows drive (C:\ledger.db), not a scheme.
+    return "://" in url or _SCHEME.match(url) is not None
 
 
 def _store_url() -> str:

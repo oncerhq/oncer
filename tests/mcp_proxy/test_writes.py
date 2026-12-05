@@ -1,6 +1,7 @@
 """Write tools through the proxy: every branch of the executor, as the model sees it."""
 
 import asyncio
+import json
 from pathlib import Path
 
 from mcp_proxy_support import (
@@ -13,6 +14,7 @@ from mcp_proxy_support import (
     texts,
 )
 
+from oncer.mcp_proxy.replies import _found, _text
 from oncer.store.base import LedgerStore
 
 __all__ = ["ledger"]  # the fixture
@@ -144,13 +146,16 @@ async def test_a_lost_response_is_found_by_the_probe_and_not_resent(
         first = await p.create("ana@example.com")
         again = await p.create("ana@example.com")
     action = status(first)["action_id"]
-    assert first.content[:-1] == []
+    record = {"id": "r_1", "email": "ana@example.com", "name": "Ana"}
+    # The record the probe found has the tool's result shape, so it stands in.
+    assert first.is_error is False
+    assert first.structured_content == record
+    assert texts(first)[0] == json.dumps(record, indent=2)
     assert oncer_line(first) == (
         "Oncer: this write happened: a check of the system found it, so it was not"
-        f" sent again (action {action}, record r_1)."
+        f" sent again (action {action}, record r_1). The result shown is the"
+        " record that check found, not the reply to the original call."
         " The action completed. You may confirm it to the user."
-        " This reply is marked as an error only because the tool's original result"
-        " can't be shown again; the write itself did happen."
     )
     assert status(first)["status"] == "COMMITTED"
     assert oncer_line(again).startswith("Oncer: this write was already done earlier")
@@ -383,3 +388,15 @@ async def test_free_text_is_never_kept(tmp_path: Path, ledger: LedgerStore) -> N
     assert texts(again) == [oncer_line(again)]
     row = await ledger.get(str(status(again)["action_id"]))
     assert "Added a note" not in str(row.evidence)
+
+
+def test_a_found_record_stands_in_only_if_it_fits_the_schema() -> None:
+    schema: dict[str, object] = {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}},
+        "required": ["id"],
+    }
+    assert _found({"id": 7}, schema) == ([_text('{\n  "id": 7\n}')], {"id": 7})
+    assert _found({"id": "seven"}, schema) == ([], None)
+    assert _found([{"id": 7}], schema) == ([], None)
+    assert _found({"id": 7}, None) == ([], None)
