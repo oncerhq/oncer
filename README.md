@@ -313,12 +313,22 @@ For Claude Code:
 claude mcp add crm -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
 ```
 
-If a write tool declares an output schema, MCP clients reject a successful reply
-without matching structured content. So when the original result can't be shown
-(a repeat, or a write a probe confirmed), the proxy shows the record its probe
-finds, if that record fits the schema, and says so; it's never stored. Otherwise
-the reply is marked as an error and says the write did happen. `store_result = true`
-returns the kept (redacted) result instead.
+Clients differ in what they pass to the model. When a result has structured
+content, Claude Code and Claude Desktop give the model only that, not the text
+blocks; for error results, only the text. The OpenAI Agents SDK gives the model
+the text, unless `use_structured_content=True`, then only the structured content.
+So Oncer's sentence goes wherever the model will look:
+
+- Replies that need a person, or say a write didn't happen or is unknown, are
+  error results with no structured content: every client shows their text.
+- If a write tool declares an output schema, clients reject a success without
+  matching structured content. When the original result can't be shown (a repeat,
+  or a write a probe confirmed), the proxy shows the record its probe finds, or the
+  kept result with `store_result = true`, with Oncer's sentence added under an
+  `oncer` key. The found record is never stored.
+- If there's no record to show, or the schema has no room for the `oncer` key
+  (`additionalProperties: false`), the reply is an error result whose text says the
+  write did happen.
 
 `examples/mcp_proxy/` has a working config for the demo CRM's MCP server. From a
 checkout of this repository:

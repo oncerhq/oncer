@@ -98,6 +98,7 @@ async def test_store_result_returns_the_kept_result_redacted(
         "id": "r_1",
         "email": "ana@example.com",
         "name": "[REDACTED]",
+        "oncer": oncer_line(again),  # for clients that show only structured content
     }
     assert "Ana Souza" not in str(again.model_dump())
     assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
@@ -153,8 +154,9 @@ async def test_a_lost_response_is_found_by_the_probe_and_not_resent(
     record = {"id": "r_1", "email": "ana@example.com", "name": "Ana"}
     # The record the probe found has the tool's result shape, so it stands in.
     assert first.is_error is False
-    assert first.structured_content == record
-    assert texts(first)[0] == json.dumps(record, indent=2)
+    noted = {**record, "oncer": oncer_line(first)}
+    assert first.structured_content == noted
+    assert texts(first)[0] == json.dumps(noted, indent=2)
     assert oncer_line(first) == (
         f"{GUARD} this write happened: a check of the system found it, so it was not"
         f" sent again (action {action}, record r_1). The result shown is the"
@@ -380,6 +382,7 @@ async def test_a_kept_result_that_still_fits_the_schema_is_a_success(
         "id": "[REDACTED]",
         "email": "ana@example.com",
         "name": "Ana",
+        "oncer": oncer_line(again),
     }
 
 
@@ -422,8 +425,9 @@ async def test_a_repeat_shows_the_record_the_probe_finds_now(
     action = status(first)["action_id"]
     record = {"id": "r_1", "email": "ana@example.com", "name": "Ana"}
     assert again.is_error is False
-    assert again.structured_content == record
-    assert texts(again)[0] == json.dumps(record, indent=2)
+    noted = {**record, "oncer": oncer_line(again)}
+    assert again.structured_content == noted
+    assert texts(again)[0] == json.dumps(noted, indent=2)
     line = oncer_line(again)
     assert line.startswith(
         f"{GUARD} this write was already done earlier, so it was not sent again"
@@ -488,3 +492,44 @@ async def test_every_oncer_message_names_the_guard_and_the_upstream_is_labelled(
         text.startswith("Reply from fake-crm (not from Oncer): ")
         for text in upstream_said
     )
+
+
+async def test_a_schema_with_no_room_for_the_note_gets_an_error_shown_as_text(
+    tmp_path: Path, ledger: LedgerStore
+) -> None:
+    strict = {**CREATE, "tool": "create_strict_record", "probe": PROBE}
+    async with proxied(tmp_path, ledger, strict) as p:
+        args = {"email": "ana@example.com", "name": "Ana"}
+        await p.client.call_tool("create_strict_record", args)
+        again = await p.client.call_tool("create_strict_record", args)
+    assert isinstance(again, CallToolResult)
+    # Error results reach the model as text in every client: record and note.
+    assert again.is_error is True
+    assert again.structured_content is None
+    record = {"id": "r_1", "email": "ana@example.com", "name": "Ana"}
+    assert texts(again)[0] == json.dumps(record, indent=2)
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done")
+    assert oncer_line(again).endswith(
+        " This reply is marked as an error only so that this note reaches you; the"
+        " write itself did happen."
+    )
+    assert len(p.state.calls("create_strict_record")) == 1
+
+
+async def test_replies_that_need_a_person_never_hide_their_note(
+    tmp_path: Path, ledger: LedgerStore
+) -> None:
+    # No structured content: every client then shows the text to the model.
+    async with proxied(tmp_path, ledger, CREATE) as p:
+        p.state.queue("create_record", "drop_after_write")
+        unknown = await p.create("ana@example.com")
+        again = await p.create("ana@example.com")
+        p.state.queue("create_record", "error_before_write")
+        failed = await p.create("bia@example.com")
+        refused = await p.client.call_tool("create_record", {"name": "No email"})
+    for reply in (unknown, again, failed, refused):
+        assert isinstance(reply, CallToolResult)
+        assert reply.is_error is True
+        assert reply.structured_content is None
+        assert oncer_line(reply).startswith(GUARD)
+    assert "oncer resolve" in oncer_line(unknown)

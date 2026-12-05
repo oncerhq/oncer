@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from oncer.mcp_proxy.writes import CallExtras
 
 RESULT_META = "io.oncer/result"
+NOTE = "oncer"
+"""The key that carries Oncer's sentence inside a result's structured content."""
 KEPT = "kept_result"
 
 
@@ -184,7 +186,13 @@ def _committed(
                     " now, not the reply to the original call."
                 )
     text = f"{line} {outcome.agent_message}"
-    if sent is None and not _fits(structured, output_schema):
+    if sent is not None:
+        return _reply(
+            outcome, [*content, _text(text)], is_error=False, structured=structured
+        )
+    if structured is None:
+        if output_schema is None:
+            return _reply(outcome, [_text(text)], is_error=False)
         # Clients reject a success without schema-valid structured content, but
         # never check error results: flag it, and say why in plain words.
         text += (
@@ -192,9 +200,19 @@ def _committed(
             " result can't be shown again; the write itself did happen."
         )
         return _reply(outcome, [*content, _text(text)], is_error=True)
-    return _reply(
-        outcome, [*content, _text(text)], is_error=False, structured=structured
+    # Some clients (Claude Code, Claude Desktop) give the model only the
+    # structured content when there is any, so the note must be inside it too.
+    noted = {**structured, NOTE: text}
+    if NOTE not in structured and _fits(noted, output_schema):
+        shown = [_text(json.dumps(noted, indent=2))]
+        return _reply(outcome, [*shown, _text(text)], is_error=False, structured=noted)
+    # The schema has no room for the note: an error result is shown as text by
+    # every client, so the model reads both the record and the note.
+    text += (
+        " This reply is marked as an error only so that this note reaches you; the"
+        " write itself did happen."
     )
+    return _reply(outcome, [*content, _text(text)], is_error=True)
 
 
 def _kept(row: ActionRow) -> tuple[list[ContentBlock], dict[str, JsonValue] | None]:

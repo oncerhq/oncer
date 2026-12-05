@@ -82,14 +82,16 @@ async def test_with_a_probe_the_model_is_told_the_write_happened(
     action = result.meta["io.oncer/result"]["action_id"]  # type: ignore[index]
     record = {"id": 1, "name": "Website redesign", "email": "ana@example.com"}
     assert result.is_error is False
-    assert result.structured_content == record
-    assert texts(result) == [
-        json.dumps(record, indent=2),
+    line = (
         f"{DEMO_GUARD} this write happened: a check of the system found it, so it"
         f" was not sent again (action {action}, record 1). The result shown is the"
         " record that check found, not the reply to the original call. The action"
-        " completed. You may confirm it to the user.",
-    ]
+        " completed. You may confirm it to the user."
+    )
+    # Claude Code shows the model only the structured content: the note is in it.
+    noted = {**record, "oncer": line}
+    assert result.structured_content == noted
+    assert texts(result) == [json.dumps(noted, indent=2), line]
     async with opened(store_url) as ledger:
         row = await ledger.get(action)
     assert (row.status, row.external_ref) == (Status.COMMITTED, "1")
