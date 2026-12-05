@@ -312,9 +312,11 @@ claude mcp add crm -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute
 ```
 
 If a write tool declares an output schema, MCP clients reject a successful reply
-without matching structured content. So when a repeat or a probe can't show the
-original result, the reply is marked as an error and says the write did happen.
-Set `store_result = true` to return the kept (redacted) result instead.
+without matching structured content. So when the original result can't be shown
+(a repeat, or a write a probe confirmed), the proxy shows the record its probe
+finds, if that record fits the schema, and says so; it's never stored. Otherwise
+the reply is marked as an error and says the write did happen. `store_result = true`
+returns the kept (redacted) result instead.
 
 `examples/mcp_proxy/` has a working config for the demo CRM's MCP server. From a
 checkout of this repository:

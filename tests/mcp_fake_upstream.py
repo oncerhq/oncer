@@ -189,6 +189,11 @@ def build_server(state: FakeState) -> MCPServer:
             raise ToolError("search is down")
         return SearchResult(results=state.search(email))
 
+    @server.tool(description="Find record IDs by email (no names).")
+    async def search_record_ids(email: str) -> dict[str, list[dict[str, str]]]:
+        found = state.search(email)
+        return {"results": [{"id": r.id, "email": r.email} for r in found]}
+
     @server.tool(description="Read one record.")
     async def get_record(record_id: str) -> Record:
         for record in state.records():

@@ -71,6 +71,26 @@ def write_reply(
     return _reply(outcome, [*shown, _text(text)], is_error=True)
 
 
+def repeat_needs_record(
+    outcome: OncerResult[CallToolResult],
+    row: ActionRow,
+    extras: "CallExtras",
+    output_schema: dict[str, object] | None,
+) -> bool:
+    """A repeat whose reply has nothing schema-valid to show without a lookup."""
+    is_repeat = (
+        outcome.status is Status.COMMITTED
+        and outcome.value is None
+        and not extras.attempts
+        and not extras.probes
+    )
+    return (
+        is_repeat
+        and output_schema is not None
+        and not _fits(_kept(row)[1], output_schema)
+    )
+
+
 def not_sent_missing_key(key: Sequence[str], missing: str) -> CallToolResult:
     """Enforce mode: an argument that identifies the write is missing."""
     return _refusal(
@@ -127,6 +147,14 @@ def _committed(
             f" ({action}, recorded {when}{ref})."
         )
         content, structured = _kept(row)
+        if not _fits(structured, output_schema):
+            found = _found(extras.found_record, output_schema)
+            if found[1] is not None:
+                content, structured = found
+                line += (
+                    " The result shown is the record a check of the system found"
+                    " now, not the reply to the original call."
+                )
     text = f"{line} {outcome.agent_message}"
     if sent is None and not _fits(structured, output_schema):
         # Clients reject a success without schema-valid structured content, but
