@@ -1,4 +1,4 @@
-site_name: Oncer
+site_name: oncer
 site_url: https://docs.oncer.dev/
 site_description: Stop AI agents from repeating writes when a call times out.
 repo_url: https://github.com/oncerhq/oncer
@@ -18,19 +18,11 @@ exclude_docs: |
 theme:
   name: material
   custom_dir: docs/overrides
+  logo: assets/logo.svg
+  favicon: assets/favicon.svg
+  font: false  # Geist is self-hosted in docs/assets/fonts (OFL), like oncer.dev
   palette:
-    - scheme: default
-      primary: custom
-      accent: custom
-      toggle:
-        icon: material/weather-night
-        name: Dark mode
-    - scheme: slate
-      primary: custom
-      accent: custom
-      toggle:
-        icon: material/weather-sunny
-        name: Light mode
+    scheme: oncer  # dark only: docs/stylesheets/oncer.css
   features:
     - content.code.copy
     - navigation.footer
@@ -39,7 +31,10 @@ theme:
     - search.suggest
 
 extra_css:
-  - stylesheets/brand.css
+  - stylesheets/oncer.css
+
+extra_javascript:
+  - javascripts/status-pills.js
 
 extra:
   homepage: https://oncer.dev

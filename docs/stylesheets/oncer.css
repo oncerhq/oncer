@@ -1,0 +1,320 @@
+/* The oncer.dev look for the docs: dark, Geist, one mint accent. */
+
+@font-face {
+  font-family: "Geist";
+  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --oncer-bg: #0a0a0a;
+  --oncer-surface: #111111;
+  --oncer-surface-2: #161616;
+  --oncer-border: #222222;
+  --oncer-text: #ededed;
+  --oncer-muted: #9a9a9a;
+  --oncer-faint: #6b6b6b;
+  --oncer-accent: #6ee7b7;
+  --oncer-accent-ink: #04150e;
+  --oncer-blue: #93c5fd;
+  --oncer-amber: #fbbf24;
+  --oncer-red: #f87171;
+  --oncer-violet: #c4b5fd;
+  --oncer-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --oncer-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+[data-md-color-scheme="oncer"] {
+  color-scheme: dark;
+  --md-default-bg-color: var(--oncer-bg);
+  --md-default-bg-color--light: var(--oncer-surface);
+  --md-default-bg-color--lighter: var(--oncer-surface-2);
+  --md-default-bg-color--lightest: var(--oncer-border);
+  --md-default-fg-color: var(--oncer-text);
+  --md-default-fg-color--light: var(--oncer-muted);
+  --md-default-fg-color--lighter: var(--oncer-faint);
+  --md-default-fg-color--lightest: var(--oncer-border);
+  --md-primary-fg-color: var(--oncer-bg);
+  --md-primary-fg-color--light: var(--oncer-surface);
+  --md-primary-fg-color--dark: var(--oncer-bg);
+  --md-primary-bg-color: var(--oncer-text);
+  --md-primary-bg-color--light: var(--oncer-muted);
+  --md-accent-fg-color: var(--oncer-accent);
+  --md-accent-fg-color--transparent: rgba(110, 231, 183, 0.1);
+  --md-accent-bg-color: var(--oncer-accent-ink);
+  --md-accent-bg-color--light: var(--oncer-accent-ink);
+  --md-typeset-color: var(--oncer-text);
+  --md-typeset-a-color: var(--oncer-accent);
+  --md-typeset-mark-color: rgba(110, 231, 183, 0.25);
+  --md-typeset-table-color: var(--oncer-border);
+  --md-typeset-table-color--light: var(--oncer-surface);
+  --md-code-bg-color: var(--oncer-surface);
+  --md-code-fg-color: var(--oncer-text);
+  --md-code-hl-color: rgba(110, 231, 183, 0.15);
+  --md-code-hl-color--light: rgba(110, 231, 183, 0.08);
+  --md-code-hl-keyword-color: var(--oncer-accent);
+  --md-code-hl-string-color: var(--oncer-amber);
+  --md-code-hl-function-color: var(--oncer-blue);
+  --md-code-hl-name-color: var(--oncer-text);
+  --md-code-hl-number-color: var(--oncer-violet);
+  --md-code-hl-constant-color: var(--oncer-violet);
+  --md-code-hl-special-color: var(--oncer-amber);
+  --md-code-hl-operator-color: var(--oncer-muted);
+  --md-code-hl-punctuation-color: var(--oncer-muted);
+  --md-code-hl-comment-color: #7a7a7a;
+  --md-code-hl-generic-color: var(--oncer-muted);
+  --md-code-hl-variable-color: var(--oncer-text);
+  --md-footer-bg-color: var(--oncer-bg);
+  --md-footer-bg-color--dark: var(--oncer-bg);
+  --md-footer-fg-color: var(--oncer-muted);
+  --md-footer-fg-color--light: var(--oncer-muted);
+  --md-footer-fg-color--lighter: var(--oncer-faint);
+  --md-shadow-z1: none;
+  --md-shadow-z2: none;
+  --md-shadow-z3: none;
+  --md-admonition-bg-color: var(--oncer-surface);
+  --md-admonition-fg-color: var(--oncer-text);
+  --md-text-font-family: var(--oncer-sans);
+  --md-code-font-family: var(--oncer-mono);
+}
+
+body,
+input {
+  font-family: var(--oncer-sans);
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--oncer-mono);
+}
+
+/* Header: flat, with a hairline instead of a shadow; the wordmark as on the site. */
+.md-header {
+  background-color: var(--oncer-bg);
+  border-bottom: 1px solid var(--oncer-border);
+  box-shadow: none;
+}
+
+.md-header__title {
+  font-weight: 600;
+  font-size: 1.05rem;
+  letter-spacing: -0.03em;
+}
+
+/* Ring and wordmark 8px apart, as on oncer.dev. */
+[dir="ltr"] .md-header__title {
+  margin-left: 0.4rem;
+}
+
+.md-header__button.md-logo {
+  margin-right: 0;
+  padding-right: 0;
+}
+
+.md-header__button.md-logo img {
+  height: 1.1rem;
+}
+
+.md-search__form {
+  background-color: var(--oncer-surface);
+  border: 1px solid var(--oncer-border);
+  border-radius: 8px;
+}
+
+.md-search__form:hover {
+  background-color: var(--oncer-surface-2);
+}
+
+.md-search__output,
+.md-search-result__meta {
+  background-color: var(--oncer-surface);
+}
+
+.md-search-result mark {
+  color: var(--oncer-accent);
+}
+
+/* Navigation: muted, the current page in mint. */
+.md-nav__link {
+  color: var(--oncer-muted);
+}
+
+.md-nav__link--active,
+.md-nav__link:is(:focus, :hover),
+.md-nav__item .md-nav__link--active {
+  color: var(--oncer-accent);
+}
+
+.md-nav__title {
+  color: var(--oncer-text);
+}
+
+/* Type */
+.md-typeset {
+  font-size: 0.8rem;
+  line-height: 1.65;
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3 {
+  color: var(--oncer-text);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.md-typeset h1 {
+  font-size: 1.9em;
+}
+
+.md-typeset a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.md-typeset hr {
+  border-color: var(--oncer-border);
+}
+
+/* Code */
+.md-typeset pre {
+  border: 1px solid var(--oncer-border);
+  border-radius: 10px;
+}
+
+.md-typeset pre > code {
+  border-radius: 10px;
+}
+
+.md-typeset :not(pre) > code {
+  background-color: var(--oncer-surface-2);
+  border: 1px solid var(--oncer-border);
+  border-radius: 5px;
+  padding: 0 0.3em;
+}
+
+.md-clipboard {
+  color: var(--oncer-faint);
+}
+
+.md-clipboard:is(:focus, :hover) {
+  color: var(--oncer-accent);
+}
+
+/* Tables */
+.md-typeset table:not([class]) {
+  border: 1px solid var(--oncer-border);
+  border-radius: 10px;
+  background-color: var(--oncer-surface);
+  font-size: 0.75rem;
+}
+
+.md-typeset table:not([class]) th {
+  background-color: var(--oncer-surface-2);
+  color: var(--oncer-text);
+  font-weight: 600;
+}
+
+.md-typeset table:not([class]) td {
+  border-top: 1px solid var(--oncer-border);
+}
+
+/* Admonitions: dark surface, mint edge. */
+.md-typeset .admonition,
+.md-typeset details {
+  background-color: var(--oncer-surface);
+  border: 1px solid var(--oncer-border);
+  border-left: 3px solid var(--oncer-accent);
+  box-shadow: none;
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  background-color: var(--oncer-surface-2);
+}
+
+.md-typeset .admonition-title::before,
+.md-typeset summary::before {
+  background-color: var(--oncer-accent);
+}
+
+/* Buttons */
+.md-typeset .md-button {
+  border-color: var(--oncer-border);
+  border-radius: 8px;
+  color: var(--oncer-text);
+}
+
+.md-typeset .md-button--primary,
+.md-typeset .md-button:is(:focus, :hover) {
+  background-color: var(--oncer-accent);
+  border-color: var(--oncer-accent);
+  color: var(--oncer-accent-ink);
+}
+
+/* Status words as pills, like the oncer.dev demo panel (javascripts/status-pills.js). */
+.md-typeset code.oncer-status {
+  border-radius: 5px;
+  font-size: 0.72em;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  padding: 0.1em 0.5em;
+  white-space: nowrap;
+}
+
+.md-typeset code.oncer-status--green {
+  color: var(--oncer-accent);
+  background-color: #0b2a1f;
+  border-color: #134d38;
+}
+
+.md-typeset code.oncer-status--amber {
+  color: var(--oncer-amber);
+  background-color: #2a1d08;
+  border-color: #4a3410;
+}
+
+.md-typeset code.oncer-status--red {
+  color: var(--oncer-red);
+  background-color: #2a0e0e;
+  border-color: #4f1d1d;
+}
+
+.md-typeset code.oncer-status--blue {
+  color: var(--oncer-blue);
+  background-color: #0f1a33;
+  border-color: #1d2f57;
+}
+
+.md-typeset code.oncer-status--gray {
+  color: #b5b5b5;
+  background-color: #1c1c1c;
+  border-color: #2c2c2c;
+}
+
+/* Footer */
+.md-footer,
+.md-footer-meta {
+  background-color: var(--oncer-bg);
+}
+
+.md-footer-meta {
+  border-top: 1px solid var(--oncer-border);
+}
+
+.md-footer__link {
+  color: var(--oncer-muted);
+}
+
+.md-copyright a {
+  color: var(--oncer-accent);
+}
