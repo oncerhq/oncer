@@ -365,3 +365,49 @@ async def test_shadow_actions_are_marked_in_list_and_resolve(
         "This was a shadow-mode action: Oncer only observed it and blocked nothing."
         " Resolving it records what happened; it changes nothing in the other system."
     )
+
+
+async def test_resolve_ref_is_shown_in_list_and_timeline(
+    store_url: str, cli: CliRunner
+) -> None:
+    async with opened(store_url) as store:
+        _, lost = await committed_and_unknown(store)
+
+    resolved = await cli(
+        "resolve",
+        lost,
+        "--committed",
+        "--by",
+        "jay",
+        "--ref",
+        "c_77",
+        "--store",
+        store_url,
+    )
+    assert resolved.out == f"{lost} is now COMMITTED (resolved by jay, record c_77).\n"
+    listed = await cli("list", "--store", store_url)
+    [line] = [line for line in listed.out.splitlines() if lost in line]
+    assert "c_77" in line.split()
+    timeline = await cli("timeline", lost, "--store", store_url)
+    assert "External ref: c_77" in timeline.out
+    assert "Resolved by jay as committed (record c_77)" in timeline.out
+
+
+async def test_resolve_ref_needs_committed(store_url: str, cli: CliRunner) -> None:
+    async with opened(store_url) as store:
+        _, lost = await committed_and_unknown(store)
+    refused = await cli(
+        "resolve",
+        lost,
+        "--failed",
+        "--by",
+        "jay",
+        "--ref",
+        "c_77",
+        "--store",
+        store_url,
+    )
+    assert (refused.code, refused.err) == (
+        1,
+        "oncer: --ref goes with --committed: a failed write made no record\n",
+    )

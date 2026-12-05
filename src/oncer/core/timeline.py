@@ -105,7 +105,8 @@ def _busy(data: Mapping[str, object]) -> str:
 
 def _resolved(data: Mapping[str, object]) -> str:
     note = f': "{data["note"]}"' if data.get("note") else ""
-    return f"Resolved by {data.get('by')} as {data.get('outcome')}{note}"
+    ref = f" (record {data['external_ref']})" if data.get("external_ref") else ""
+    return f"Resolved by {data.get('by')} as {data.get('outcome')}{ref}{note}"
 
 
 def _finding(data: Mapping[str, object]) -> str:

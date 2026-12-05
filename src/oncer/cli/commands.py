@@ -121,11 +121,19 @@ async def resolve_action(
     committed: bool,
     by: str,
     note: str | None,
+    external_ref: str | None = None,
 ) -> None:
     """Settle an UNKNOWN action through `oncer.resolve()`."""
+    if external_ref is not None and not committed:
+        raise CliError("--ref goes with --committed: a failed write made no record")
     try:
         status = await resolve(
-            action_id, committed=committed, by=by, note=note, store=store
+            action_id,
+            committed=committed,
+            by=by,
+            note=note,
+            store=store,
+            external_ref=external_ref,
         )
     except ActionNotFoundError:
         raise CliError(f"no action {action_id} in this ledger") from None
@@ -137,7 +145,8 @@ async def resolve_action(
         ) from None
     except (ActionBusyError, ValueError) as error:
         raise CliError(str(error)) from None
-    print(f"{action_id} is now {status.value} (resolved by {by.strip()}).")
+    record = "" if external_ref is None else f", record {external_ref.strip()}"
+    print(f"{action_id} is now {status.value} (resolved by {by.strip()}{record}).")
     if (await store.get(action_id)).mode is Mode.SHADOW:
         print(
             "This was a shadow-mode action: Oncer only observed it and blocked"

@@ -20,11 +20,13 @@ async def resolve(
     by: str,
     note: str | None = None,
     store: LedgerStore | None = None,
+    external_ref: str | None = None,
 ) -> Status:
     """Mark an UNKNOWN action COMMITTED (it happened) or FAILED (it didn't).
 
     `by` names who checked; it is stored as `resolved_by="human:<by>"`, with `note`
-    in a `human_resolved` event. Returns the new status. Raises ActionNotFoundError
+    in a `human_resolved` event. `external_ref` records which record the write
+    produced (committed only). Returns the new status. Raises ActionNotFoundError
     for an unknown ID, StatusConflictError if the action isn't UNKNOWN, and
     ActionBusyError if a worker is running it right now.
 
@@ -34,6 +36,14 @@ async def resolve(
     name = by.strip()
     if not name or "\n" in name:
         raise ValueError("by must name who resolved the action, on one line")
+    ref = None if external_ref is None else external_ref.strip()
+    if ref is not None and (not ref or "\n" in ref):
+        raise ValueError("external_ref must name the record, on one line")
+    if ref is not None and not committed:
+        raise ValueError(
+            "external_ref names the record a write produced; a failed"
+            " action produced none"
+        )
     if store is None:
         from oncer.config import current_store
 
@@ -52,7 +62,7 @@ async def resolve(
             action_id,
             Status.UNKNOWN,
             trigger,
-            ActionPatch(resolved_by=f"human:{name}"),
+            ActionPatch(resolved_by=f"human:{name}", external_ref=ref),
             owner=hold.owner,
         )
         outcome = "committed" if committed else "failed"
@@ -60,9 +70,18 @@ async def resolve(
             NewEvent(
                 action_id=action_id,
                 type=EventType.HUMAN_RESOLVED,
-                data=redact({"by": name, "outcome": outcome, "note": note}, ()),
+                data=redact(_resolved_data(name, outcome, note, ref), ()),
             )
         )
     finally:
         await hold.release()
     return row.status
+
+
+def _resolved_data(
+    by: str, outcome: str, note: str | None, ref: str | None
+) -> dict[str, object]:
+    data: dict[str, object] = {"by": by, "outcome": outcome, "note": note}
+    if ref is not None:
+        data["external_ref"] = ref
+    return data
