@@ -4,6 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 
+import pytest
 from mcp_proxy_support import (
     CREATE,
     PROBE,
@@ -400,3 +401,66 @@ def test_a_found_record_stands_in_only_if_it_fits_the_schema() -> None:
     assert _found({"id": "seven"}, schema) == ([], None)
     assert _found([{"id": 7}], schema) == ([], None)
     assert _found({"id": 7}, None) == ([], None)
+
+
+ERROR_FLAGGED = (
+    " This reply is marked as an error only because the tool's original result"
+    " can't be shown again; the write itself did happen."
+)
+
+
+async def test_a_repeat_shows_the_record_the_probe_finds_now(
+    tmp_path: Path, ledger: LedgerStore
+) -> None:
+    async with proxied(tmp_path, ledger, {**CREATE, "probe": PROBE}) as p:
+        first = await p.create("ana@example.com")
+        searches = len(p.state.calls("search_records"))
+        again = await p.create("ana@example.com")
+    action = status(first)["action_id"]
+    record = {"id": "r_1", "email": "ana@example.com", "name": "Ana"}
+    assert again.is_error is False
+    assert again.structured_content == record
+    assert texts(again)[0] == json.dumps(record, indent=2)
+    line = oncer_line(again)
+    assert line.startswith(
+        "Oncer: this write was already done earlier, so it was not sent again"
+        f" (action {action}, recorded "
+    )
+    assert line.endswith(
+        "Z, record r_1). The result shown is the record a check of the system found"
+        " now, not the reply to the original call. The action completed. You may"
+        " confirm it to the user."
+    )
+    assert len(p.state.calls("search_records")) == searches + 1  # one lookup
+    assert len(p.state.calls("create_record")) == 1
+    row = await ledger.get(str(action))
+    assert "Ana" not in str(row.evidence)  # shown, never stored
+
+
+@pytest.mark.parametrize(
+    ("case", "probe"),
+    [
+        ("finds nothing", PROBE),
+        ("errors", PROBE),
+        ("record doesn't fit the schema", {**PROBE, "tool": "search_record_ids"}),
+    ],
+)
+async def test_a_repeat_stays_error_flagged_when_the_lookup_cannot_help(
+    tmp_path: Path, ledger: LedgerStore, case: str, probe: dict[str, object]
+) -> None:
+    async with proxied(tmp_path, ledger, {**CREATE, "probe": probe}) as p:
+        await p.create("ana@example.com")
+        if case == "finds nothing":
+            p.state.set_visibility_delay(3600)
+        elif case == "errors":
+            p.state.queue("search_records", "error_before_write")
+        again = await p.create("ana@example.com")
+    assert again.is_error is True
+    assert again.structured_content is None
+    assert texts(again) == [oncer_line(again)]
+    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).endswith(
+        " The action completed. You may confirm it to the user." + ERROR_FLAGGED
+    )
+    assert status(again)["status"] == "COMMITTED"
+    assert len(p.state.calls("create_record")) == 1

@@ -1,5 +1,6 @@
 """Write tools: each configured tool is an Oncer action around the upstream call."""
 
+import logging
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -32,6 +33,8 @@ from oncer.mcp_proxy.upstream import (
 )
 from oncer.store.base import LedgerStore
 
+logger = logging.getLogger("oncer.mcp_proxy")
+
 ACTION_ID_META = "io.oncer/action_id"
 _PROTOCOL_META_PREFIX = "io.modelcontextprotocol/"
 _PROGRESS_META_KEYS = frozenset({"progress_token", "progressToken"})
@@ -55,8 +58,8 @@ class CallExtras:
     sent_arguments: Arguments | None = None
     """The arguments as the model sent them; the ledger sees them normalized."""
     found_record: object = None
-    """The one record a probe matched during this call. Kept in memory for the
-    reply only, never stored."""
+    """The one record a probe matched during this call (or, for a repeat, a
+    read-only lookup). Kept in memory for the reply only, never stored."""
 
 
 _EXTRAS: ContextVar[CallExtras] = ContextVar("oncer_mcp_call")
@@ -149,6 +152,8 @@ class GuardedWrite:
         if isinstance(rejected, MCPError) and classify_upstream_error(rejected):
             raise rejected  # the upstream's own protocol error, as it sent it
         row = await self._store.get(outcome.action_id)
+        if replies.repeat_needs_record(outcome, row, extras, self.output_schema):
+            extras.found_record = await self._look_up(arguments)
         return replies.write_reply(
             outcome, row, extras, self._messages, self.output_schema
         )
@@ -244,6 +249,36 @@ class GuardedWrite:
         if extras is not None and verdict.kind == "found":
             extras.found_record = record
         return verdict
+
+    async def _look_up(self, arguments: Arguments) -> object:
+        """The record the probe finds now, for showing a repeat's result; read-only.
+
+        None if there's no probe, or it errors, finds nothing or finds several.
+        """
+        rule = self.config.probe
+        if rule is None:
+            return None
+        extras = _EXTRAS.get(None)
+        original = None if extras is None else extras.sent_arguments
+        try:
+            result = await self._upstream.session.call_tool(
+                rule.tool,
+                _probe_arguments(rule, arguments if original is None else original),
+                read_timeout_seconds=self.config.timeout,
+            )
+            if not isinstance(result, CallToolResult) or result.is_error:
+                return None
+            verdict, record = _judge(
+                rule, arguments, result_json(result), self.config.normalize
+            )
+        except Exception as error:
+            # Only the reply's shape depends on it; the write is already settled.
+            logger.warning(
+                "oncer-mcp-proxy: looking up a repeat's record failed (%s)",
+                type(error).__name__,
+            )
+            return None
+        return record if verdict.kind == "found" else None
 
 
 class ProbeToolError(Exception):
