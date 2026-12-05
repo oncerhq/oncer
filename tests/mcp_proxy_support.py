@@ -85,6 +85,10 @@ def texts(result: CallToolResult) -> list[str]:
     return [block.text for block in result.content if isinstance(block, TextContent)]
 
 
+GUARD = "Oncer (the write guard between you and fake-crm):"
+"""How the proxy's own sentences start, in front of the fake upstream."""
+
+
 def oncer_line(result: CallToolResult) -> str:
     """The proxy's own sentence: the last text block."""
     return texts(result)[-1]

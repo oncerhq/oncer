@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import pytest
-from mcp_proxy_support import CREATE, PROBE, ledger, oncer_line, proxied, status
+from mcp_proxy_support import CREATE, GUARD, PROBE, ledger, oncer_line, proxied, status
 
 from oncer.mcp_proxy.config import ProxyConfig
 from oncer.mcp_proxy.normalize import normalize_value, normalized
@@ -58,7 +58,7 @@ async def test_a_respelled_repeat_is_the_same_write_and_the_original_is_sent(
         again = await p.create("ana@example.com", "website  Redesign ")
         other = await p.create("ana@example.com", "Support contract")
     assert status(again)["action_id"] == status(first)["action_id"]
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
     assert status(other)["action_id"] != status(first)["action_id"]
     sent = [call["arguments"] for call in p.state.calls("create_record")]
     assert sent == [

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 import jsonschema
+from mcp import Client
 from mcp_types import CallToolResult, ContentBlock, TextContent
 from pydantic import JsonValue
 
@@ -39,29 +40,45 @@ def kept_result(result: CallToolResult) -> dict[str, object]:
     return {KEPT: {"structured": result.structured_content, "texts": texts}}
 
 
+def guard(server: str) -> str:
+    """How every Oncer-authored message starts: who is speaking, for whom."""
+    return f"Oncer (the write guard between you and {server}):"
+
+
+def server_name(upstream: Client) -> str:
+    """The upstream's name as the model knows it, for labelling messages."""
+    info = upstream.server_info
+    if info is None:
+        return "the upstream server"
+    return info.title or info.name
+
+
 def write_reply(
     outcome: OncerResult[CallToolResult],
     row: ActionRow,
     extras: "CallExtras",
     messages: AgentMessages,
     output_schema: dict[str, object] | None = None,
+    *,
+    server: str,
 ) -> CallToolResult:
     """The reply for a write that went through the ledger."""
     if outcome.status is Status.COMMITTED:
-        return _committed(outcome, row, extras, output_schema)
-    shown = _error_content(extras)
+        return _committed(outcome, row, extras, output_schema, server)
+    who = guard(server)
+    shown = _error_content(extras, server)
     action = f"(action {outcome.action_id})"
     if outcome.status is Status.FAILED:
         why = "" if extras.error is None else _definitive_reason(extras.error)
-        line = f"Oncer: this write did not happen {action}.{why}"
+        line = f"{who} this write did not happen {action}.{why}"
     elif outcome.agent_message == messages.in_progress:
         shown = []
         line = (
-            "Oncer: another call is making this same write right now, so it was"
+            f"{who} another call is making this same write right now, so it was"
             f" not sent again {action}."
         )
     else:
-        line = f"Oncer: it is not known whether this write happened {action}."
+        line = f"{who} it is not known whether this write happened {action}."
     text = f"{line} {outcome.agent_message}"
     if outcome.needs_human:
         text += (
@@ -91,27 +108,36 @@ def repeat_needs_record(
     )
 
 
-def not_sent_missing_key(key: Sequence[str], missing: str) -> CallToolResult:
+def not_sent_missing_key(
+    key: Sequence[str], missing: str, *, server: str
+) -> CallToolResult:
     """Enforce mode: an argument that identifies the write is missing."""
+    who = guard(server)
     return _refusal(
-        f"Oncer: not sent. This write is identified by {_names(key)}, and {missing}"
+        f"{who} not sent. This write is identified by {_names(key)}, and {missing}"
         " is missing, so nothing was sent and nothing was written. Call it again"
         f" with {missing}."
     )
 
 
-def not_sent_bad_key(key: Sequence[str], error: Exception) -> CallToolResult:
+def not_sent_bad_key(
+    key: Sequence[str], error: Exception, *, server: str
+) -> CallToolResult:
     """Enforce mode: an identifying argument can't form an action ID."""
+    who = guard(server)
     return _refusal(
-        f"Oncer: not sent. This write is identified by {_names(key)}, and they"
+        f"{who} not sent. This write is identified by {_names(key)}, and they"
         f" can't identify it ({error}), so nothing was sent and nothing was written."
     )
 
 
-def not_sent_conflict(key: Sequence[str], error: Exception) -> CallToolResult:
+def not_sent_conflict(
+    key: Sequence[str], error: Exception, *, server: str
+) -> CallToolResult:
     """Enforce mode: same identifying arguments, different other arguments."""
+    who = guard(server)
     return _refusal(
-        f"Oncer: not sent. {error}. A write with the same {_names(key)} was already"
+        f"{who} not sent. {error}. A write with the same {_names(key)} was already"
         " recorded with different arguments, so nothing was sent. If this is a"
         f" different write, it needs a different {_names(key)}."
     )
@@ -122,16 +148,18 @@ def _committed(
     row: ActionRow,
     extras: "CallExtras",
     output_schema: dict[str, object] | None,
+    server: str,
 ) -> CallToolResult:
+    who = guard(server)
     ref = "" if outcome.external_ref is None else f", record {outcome.external_ref}"
     action = f"action {outcome.action_id}"
     sent = outcome.value
     if sent is not None:
-        line = f"Oncer: this write happened ({action}{ref})."
+        line = f"{who} this write happened ({action}{ref})."
         content, structured = list(sent.content), sent.structured_content
     elif extras.attempts or extras.probes:
         line = (
-            "Oncer: this write happened: a check of the system found it, so it was"
+            f"{who} this write happened: a check of the system found it, so it was"
             f" not sent again ({action}{ref})."
         )
         content, structured = _found(extras.found_record, output_schema)
@@ -143,7 +171,7 @@ def _committed(
     else:
         when = format_time(row.updated_at)
         line = (
-            f"Oncer: this write was already done earlier, so it was not sent again"
+            f"{who} this write was already done earlier, so it was not sent again"
             f" ({action}, recorded {when}{ref})."
         )
         content, structured = _kept(row)
@@ -209,11 +237,17 @@ def _fits(
     return True
 
 
-def _error_content(extras: "CallExtras") -> list[ContentBlock]:
+def _error_content(extras: "CallExtras", server: str) -> list[ContentBlock]:
+    # Labelled, so the model doesn't mistake the upstream's words for Oncer's.
     last = extras.last_result
-    if last is not None and last.is_error:
-        return list(last.content)
-    return []
+    if last is None or not last.is_error:
+        return []
+    return [
+        _text(f"Reply from {server} (not from Oncer): {block.text}")
+        if isinstance(block, TextContent)
+        else block
+        for block in last.content
+    ]
 
 
 def _definitive_reason(error: BaseException) -> str:

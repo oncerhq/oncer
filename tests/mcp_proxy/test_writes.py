@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from mcp_proxy_support import (
     CREATE,
+    GUARD,
     PROBE,
     ledger,
     oncer_line,
@@ -14,6 +15,7 @@ from mcp_proxy_support import (
     status,
     texts,
 )
+from mcp_types import CallToolResult
 
 from oncer.mcp_proxy.replies import _found, _text
 from oncer.store.base import LedgerStore
@@ -35,7 +37,7 @@ async def test_a_new_write_is_sent_once_and_reported_done(
     assert texts(result)[0].startswith("{")  # the upstream's own content first
     action = status(result)["action_id"]
     assert oncer_line(result) == (
-        f"Oncer: this write happened (action {action}, record r_1)."
+        f"{GUARD} this write happened (action {action}, record r_1)."
         " The action completed. You may confirm it to the user."
     )
     assert status(result) == {
@@ -60,7 +62,7 @@ async def test_a_model_style_repeat_is_not_sent_again(
     assert again.content[:-1] == []  # reference-only: the result wasn't kept
     line = oncer_line(again)
     assert line.startswith(
-        "Oncer: this write was already done earlier, so it was not sent again"
+        f"{GUARD} this write was already done earlier, so it was not sent again"
         f" (action {action}, recorded "
     )
     assert line.endswith(
@@ -98,7 +100,7 @@ async def test_store_result_returns_the_kept_result_redacted(
         "name": "[REDACTED]",
     }
     assert "Ana Souza" not in str(again.model_dump())
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
 
 
 async def test_same_key_with_other_arguments_is_refused_not_sent(
@@ -108,7 +110,7 @@ async def test_same_key_with_other_arguments_is_refused_not_sent(
         await p.create("ana@example.com", name="Ana")
         other = await p.create("ana@example.com", name="Ana Souza")
     assert other.is_error is True
-    assert oncer_line(other).startswith("Oncer: not sent. ")
+    assert oncer_line(other).startswith(f"{GUARD} not sent. ")
     assert "A write with the same email was already recorded with different" in (
         oncer_line(other)
     )
@@ -126,11 +128,12 @@ async def test_an_upstream_error_result_is_failed_and_passed_through(
         )  # a FAILED write may change
     assert failed.is_error is True
     assert texts(failed)[0] == (
-        "Error executing tool create_record: name is not valid: must not be empty"
+        "Reply from fake-crm (not from Oncer): Error executing tool create_record:"
+        " name is not valid: must not be empty"
     )
     action = status(failed)["action_id"]
     assert oncer_line(failed) == (
-        f"Oncer: this write did not happen (action {action})."
+        f"{GUARD} this write did not happen (action {action})."
         " The action did not happen. You may retry or tell the user it failed."
     )
     assert status(failed)["status"] == "FAILED"
@@ -153,13 +156,13 @@ async def test_a_lost_response_is_found_by_the_probe_and_not_resent(
     assert first.structured_content == record
     assert texts(first)[0] == json.dumps(record, indent=2)
     assert oncer_line(first) == (
-        "Oncer: this write happened: a check of the system found it, so it was not"
+        f"{GUARD} this write happened: a check of the system found it, so it was not"
         f" sent again (action {action}, record r_1). The result shown is the"
         " record that check found, not the reply to the original call."
         " The action completed. You may confirm it to the user."
     )
     assert status(first)["status"] == "COMMITTED"
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
     assert len(p.state.calls("create_record")) == 1
     assert len(p.state.records()) == 1
 
@@ -183,7 +186,7 @@ async def test_probe_not_found_retries_once_and_commits(
         result = await p.create("ana@example.com")
     assert status(result)["status"] == "COMMITTED"
     assert status(result)["attempts"] == 2
-    assert oncer_line(result).startswith("Oncer: this write happened (action ")
+    assert oncer_line(result).startswith(f"{GUARD} this write happened (action ")
     assert len(p.state.calls("create_record")) == 2
     assert len(p.state.records()) == 1
 
@@ -212,7 +215,7 @@ async def test_a_lost_response_without_a_probe_needs_a_person(
     assert first.content[:-1] == []
     line = oncer_line(first)
     assert line == (
-        f"Oncer: it is not known whether this write happened (action {action})."
+        f"{GUARD} it is not known whether this write happened (action {action})."
         " Do not call this tool again. The result could not be confirmed"
         " automatically and needs a person to check it. Tell the user it is"
         " unconfirmed. A person can check the system and settle it with: oncer"
@@ -275,7 +278,7 @@ async def test_a_concurrent_identical_call_is_told_it_is_in_progress(
     assert status(done)["status"] == "COMMITTED"
     assert status(busy)["status"] == "UNKNOWN"
     assert oncer_line(busy) == (
-        "Oncer: another call is making this same write right now, so it was not"
+        f"{GUARD} another call is making this same write right now, so it was not"
         f" sent again (action {status(busy)['action_id']}). Another worker is"
         " processing this. Do not retry. Tell the user it is in progress."
     )
@@ -290,7 +293,7 @@ async def test_a_missing_key_argument_is_refused_without_sending(
         result = await p.create("ana@example.com")
     assert result.is_error is True
     assert oncer_line(result) == (
-        "Oncer: not sent. This write is identified by email and account.id, and"
+        f"{GUARD} not sent. This write is identified by email and account.id, and"
         " account.id is missing, so nothing was sent and nothing was written. Call"
         " it again with account.id."
     )
@@ -359,7 +362,7 @@ async def test_a_repeat_of_a_tool_without_output_schema_is_a_plain_success(
         again = await p.client.call_tool("add_note", arguments)
     assert texts(first)[0] == "Added a note for ana@example.com."
     assert (first.is_error, again.is_error) == (False, False)
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
     assert "marked as an error" not in oncer_line(again)
     assert len(p.state.calls("add_note")) == 1
 
@@ -423,7 +426,7 @@ async def test_a_repeat_shows_the_record_the_probe_finds_now(
     assert texts(again)[0] == json.dumps(record, indent=2)
     line = oncer_line(again)
     assert line.startswith(
-        "Oncer: this write was already done earlier, so it was not sent again"
+        f"{GUARD} this write was already done earlier, so it was not sent again"
         f" (action {action}, recorded "
     )
     assert line.endswith(
@@ -458,9 +461,30 @@ async def test_a_repeat_stays_error_flagged_when_the_lookup_cannot_help(
     assert again.is_error is True
     assert again.structured_content is None
     assert texts(again) == [oncer_line(again)]
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
     assert oncer_line(again).endswith(
         " The action completed. You may confirm it to the user." + ERROR_FLAGGED
     )
     assert status(again)["status"] == "COMMITTED"
     assert len(p.state.calls("create_record")) == 1
+
+
+async def test_every_oncer_message_names_the_guard_and_the_upstream_is_labelled(
+    tmp_path: Path, ledger: LedgerStore
+) -> None:
+    async with proxied(tmp_path, ledger, CREATE) as p:
+        new = await p.create("ana@example.com")
+        repeat = await p.create("ana@example.com")
+        p.state.queue("create_record", "error_before_write")
+        failed = await p.create("bia@example.com", name="")
+        refused = await p.client.call_tool("create_record", {"name": "No email"})
+        p.state.queue("create_record", "drop_after_write")
+        unknown = await p.create("caio@example.com")
+    for reply in (new, repeat, failed, refused, unknown):
+        assert isinstance(reply, CallToolResult)
+        assert oncer_line(reply).startswith(GUARD + " ")
+    upstream_said = texts(failed)[:-1]
+    assert upstream_said and all(
+        text.startswith("Reply from fake-crm (not from Oncer): ")
+        for text in upstream_said
+    )

@@ -96,6 +96,7 @@ class GuardedWrite:
         self._messages = messages
         self._writes_allowed = writes_allowed
         self._uncertain = uncertain_pattern(config.uncertain_errors)
+        self.server = replies.server_name(upstream)
         self._action: Action[CallToolResult] | None = Action(
             self._send, self._spec(), mode, store
         )
@@ -141,13 +142,15 @@ class GuardedWrite:
     async def _enforce(self, arguments: Arguments, extras: CallExtras) -> ToolReply:
         missing = self._missing_key(arguments)
         if missing is not None:
-            return replies.not_sent_missing_key(self.config.key, missing)
+            return replies.not_sent_missing_key(
+                self.config.key, missing, server=self.server
+            )
         try:
             outcome = await self.action.run(arguments)
         except InvalidBusinessKeysError as error:
-            return replies.not_sent_bad_key(self.config.key, error)
+            return replies.not_sent_bad_key(self.config.key, error, server=self.server)
         except PayloadConflictError as error:
-            return replies.not_sent_conflict(self.config.key, error)
+            return replies.not_sent_conflict(self.config.key, error, server=self.server)
         rejected = extras.error
         if isinstance(rejected, MCPError) and classify_upstream_error(rejected):
             raise rejected  # the upstream's own protocol error, as it sent it
@@ -155,7 +158,7 @@ class GuardedWrite:
         if replies.repeat_needs_record(outcome, row, extras, self.output_schema):
             extras.found_record = await self._look_up(arguments)
         return replies.write_reply(
-            outcome, row, extras, self._messages, self.output_schema
+            outcome, row, extras, self._messages, self.output_schema, server=self.server
         )
 
     def _missing_key(self, arguments: Arguments) -> str | None:

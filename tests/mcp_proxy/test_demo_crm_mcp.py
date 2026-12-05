@@ -38,6 +38,8 @@ CONFIG = ProxyConfig.model_validate(
 )
 ANA = {"name": "Ana", "email": "ana@example.com", "phone": "+55 11 99999-0000"}
 
+DEMO_GUARD = "Oncer (the write guard between you and demo-crm):"
+
 
 async def records(crm: str, email: str) -> int:
     async with httpx.AsyncClient(base_url=crm) as http:
@@ -65,7 +67,9 @@ async def test_a_crm_timeout_after_saving_is_settled_by_the_search(
     assert status(first)["status"] == "COMMITTED"
     assert "a check of the system found it" in oncer_line(first)
     assert isinstance(again, CallToolResult)
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(
+        f"{DEMO_GUARD} this write was already done earlier"
+    )
     assert await records(crm, "ana@example.com") == 1
     row = await ledger.get(str(status(first)["action_id"]))
     assert "99999" not in str(row.model_dump())

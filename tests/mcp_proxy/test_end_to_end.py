@@ -13,7 +13,7 @@ import pytest
 from cli_support import CliRunner
 from mcp import Client, StdioServerParameters
 from mcp_fake_upstream import FakeState
-from mcp_proxy_support import oncer_line, status
+from mcp_proxy_support import GUARD, oncer_line, status
 from mcp_types import CallToolResult
 
 pytestmark = pytest.mark.slow
@@ -86,7 +86,7 @@ async def test_a_model_style_repeat_writes_once(
         again = await create(client, "ana@example.com")
     assert "create_record" in tools and not any(t.startswith("oncer") for t in tools)
     assert status(first)["status"] == status(again)["status"] == "COMMITTED"
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
     assert len(state.records()) == 1
 
 
@@ -101,7 +101,7 @@ async def test_a_lost_response_then_a_repeat_writes_once(
         again = await create(client, "ana@example.com")
     assert status(first)["status"] == "COMMITTED"
     assert "a check of the system found it" in oncer_line(first)
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
     assert len(state.calls("create_record")) == 1
     assert len(state.records()) == 1
 
