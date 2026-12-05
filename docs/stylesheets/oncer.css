@@ -127,6 +127,19 @@ pre {
   letter-spacing: -0.03em;
 }
 
+/* The header always shows the wordmark, as on oncer.dev: Material's swap to the
+   page title on scroll overlapped the two. */
+.md-header__title--active .md-header__topic:first-child {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  z-index: 0;
+}
+
+.md-header__topic + .md-header__topic {
+  display: none;
+}
+
 /* Ring and wordmark 8px apart, as on oncer.dev. */
 [dir="ltr"] .md-header__title {
   margin-left: 0.4rem;

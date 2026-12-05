@@ -132,3 +132,10 @@ def test_every_oncer_command_shown_parses(page: Path) -> None:
             continue  # its arguments belong to the benchmark
         # Placeholders such as <action_id> stand for any value.
         _parser().parse_args(["x" if w.startswith("<") else w for w in words])
+
+
+@pytest.mark.parametrize("page", [REPO / "README.md", *PAGES], ids=lambda p: p.name)
+def test_no_placeholder_is_lost_as_html(page: Path) -> None:
+    prose = FENCE.sub("", page.read_text())
+    prose = re.sub(r"`[^`]*`", "", prose)
+    assert re.findall(r"<[a-z_]+>", prose) == [], "write &lt;name&gt; or use `code`"

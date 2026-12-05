@@ -29,5 +29,7 @@ There's also what happens after a crash: a process killed between the save and
 the check leaves nothing behind to say a write was in progress. Oncer records the
 intent before the call, so the next run knows to check.
 
-In the [benchmark](benchmark.md), the "Search lags behind saves" row is case 1:
-naive retries created 16 duplicates in 100 runs, Oncer none.
+`oncer demo --check-then-retry` shows case 1 in a few seconds. The
+[benchmark](benchmark.md) has no check-then-retry runner; its "Search lags behind
+saves" row shows what search lag does to naive retries (16 duplicates in 100
+runs) and to Oncer (none).

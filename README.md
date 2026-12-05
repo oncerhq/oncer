@@ -92,7 +92,7 @@ record intent ──▶ call the system ──▶ clear answer ──▶ COMMITT
                         ▼
                      UNKNOWN ──▶ wait for search ──▶ probe
                                                        ├── found ─────▶ COMMITTED
-                                                       ├── not found ─▶ FAILED, retry is safe
+                                                       ├── not found ─▶ retried (up to 2 times), then FAILED
                                                        └── unsure ────▶ UNKNOWN, needs a person
 ```
 

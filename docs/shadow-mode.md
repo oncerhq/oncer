@@ -42,9 +42,9 @@ evidence; `--apply` also moves `UNKNOWN` actions as enforce mode would. A probe
 on a payload with redacted (sensitive) values is never trusted to move an action:
 it's flagged for a person instead.
 
-## Measuring the visibility delay
+## Bounding the visibility delay
 
-Shadow mode doesn't measure your system's search delay by itself, but its
+Shadow mode doesn't time your system's search delay by itself, but its
 timelines bound it. `oncer timeline <action_id>` shows when each call was made and
 when each probe ran, with what it found. A probe that found the record 3 seconds
 after the call means the delay was at most 3 seconds. A `not_found` at 1 second
