@@ -10,7 +10,7 @@ copyright: >-
 
 docs_dir: docs
 exclude_docs: |
-  BUILD_PLAN.md
+  /[A-Z]*.md
   demo.tape
   gif-background.sh
   assets/gif-bg.png

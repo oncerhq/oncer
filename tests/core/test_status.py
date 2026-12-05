@@ -15,7 +15,8 @@ from oncer.core.status import (
 S = Status
 T = Trigger
 
-# The full table from BUILD_PLAN §6, written out independently of status.py.
+# Every allowed (status, trigger) -> status edge, written out independently of
+# status.py; anything not listed must raise IllegalTransitionError.
 EXPECTED = {
     (S.PENDING, T.EXECUTE_STARTED): S.IN_FLIGHT,
     (S.PENDING, T.GUARD_FOUND): S.COMMITTED,
