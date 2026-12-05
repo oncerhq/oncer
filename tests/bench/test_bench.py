@@ -58,11 +58,16 @@ async def test_with_every_call_faulted(tmp_path: Path) -> None:
     for (scenario, runner), row in rows.items():
         if runner != "oncer":
             continue
-        assert row.metrics.wrong_reports == 0, scenario
         if scenario == "visibility_delay_short":
-            # The guarantee depends on configuration: a short wait duplicates.
+            # The guarantee depends on configuration: a short wait duplicates, and
+            # can report FAILED for a write that happened (never the reverse).
             assert row.metrics.duplicates > 0
+            assert all(
+                outcome.reported != "success" or outcome.records
+                for outcome in row.outcomes
+            )
         else:
+            assert row.metrics.wrong_reports == 0, scenario
             assert row.metrics.duplicates == 0, scenario
     # Never saved, and the retry is lost too: reported FAILED after the probe.
     lost = rows["drop_before_save", "oncer"]

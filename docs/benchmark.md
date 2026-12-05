@@ -81,7 +81,7 @@ Across 8 scenarios × 100 runs (20% of calls faulted, excluding the misconfigure
 | Misconfigured: search wait shorter than the system's delay | Naive retry | 16 | 116 | 16 | 0 | 0 | — | — |
 | Misconfigured: search wait shorter than the system's delay | Oncer | 16 | 116 | 16 | 0 | 0 | 13 | 0 |
 
-The misconfigured row was re-timed (the CRM's delay went from 2 to 2.5 client timeouts): a probe landed on the exact moment a record turned visible, so the row could differ between runs with the same seed.
+On the misconfigured row, Oncer can report FAILED for a write that happened. Its wait (`visibility_delay`) is 0.5s, but the CRM only shows a new record in search 2s after saving it, so every probe misses records that exist: Oncer retries, creating duplicates, and if all three attempts time out, it reports FAILED. Set `visibility_delay` to at least the longest time the system takes to show a new record in search, as the "Search lags behind saves" row does (1.5s wait, 1s delay); then a probe only says "not found" when nothing was saved. This row was re-timed (the CRM's delay went from 2 to 4 client timeouts) so its probes miss by a clear margin; before, a probe could land on the moment a record turned visible, and the row could differ between runs with the same seed.
 
 - 5 agents race on one action: the Oncer agents that lost the race were told "in progress" (UNKNOWN), or COMMITTED if the winner had already finished; none created a record.
 - Request lost before save: Oncer reported its 1 lost run to the agent (1 FAILED after the probe found nothing, 0 UNKNOWN). By default Oncer makes up to 3 attempts, retrying only after its probe confirms nothing was saved; the naive loop makes up to 3.

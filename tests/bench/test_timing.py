@@ -15,7 +15,8 @@ from apps.bench.plan import SCENARIOS, TIMING_FAULTS, Scenario
 from apps.bench.runners import CRASH_LEASE_TTL
 from oncer.core.spec import ActionSpec
 
-MARGIN = 0.2  # seconds: closer than this, a busy machine can flip the order
+MARGIN = 0.5  # seconds: closer than this, a busy machine can flip the order
+LEASE_MARGIN = 0.2  # seconds between a crashed worker's lease expiring and restart
 UNITS = {"api": API_RESPONSE_TIMEOUT, "browser": BROWSER_RESPONSE_TIMEOUT}
 ATTEMPTS = 1 + ActionSpec.auto_retry_after_not_found
 
@@ -95,14 +96,16 @@ def test_no_probe_or_timeout_lands_near_a_record_turning_visible(
     assert knife_edges(scenario, UNITS[driver]) == []
 
 
-def test_the_misconfigured_wait_still_misses_a_record() -> None:
-    # The row exists to show duplicates when Oncer's wait is too short.
+def test_the_misconfigured_wait_misses_every_record() -> None:
+    # The row exists to show what a wait shorter than the system's delay does.
     [misconfigured] = [s for s in SCENARIOS if s.misconfigured]
-    two_faults = oncer_path(misconfigured, API_RESPONSE_TIMEOUT, (True, True, False))
-    assert len(two_faults.saves) > 1
+    for unit in UNITS.values():
+        every_fault = oncer_path(misconfigured, unit, (True, True, True))
+        assert len(every_fault.saves) == ATTEMPTS
+        assert visible_at(misconfigured, unit, every_fault)[0] > max(every_fault.probes)
 
 
 def test_a_restarted_run_starts_well_after_the_crashed_lease_expires() -> None:
     # The other kinds probe nothing timed: repeats and races run without faults.
     assert {s.kind for s in SCENARIOS} - {"fault"} == {"repeat", "race", "crash"}
-    assert CRASH_LEASE_TTL * 1.5 - CRASH_LEASE_TTL >= MARGIN
+    assert CRASH_LEASE_TTL * 1.5 - CRASH_LEASE_TTL >= LEASE_MARGIN
