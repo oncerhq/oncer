@@ -3,24 +3,25 @@
 Output docs/demo.gif
 Output docs/demo.mp4
 
-# Colours, from the oncer.dev demo panel. MarginFill is the site's background; the
-# accent (green) marks COMMITTED and the one-record line, red the duplicates,
-# yellow the timeouts.
-Set MarginFill "#0A0A0A"
-Set Theme { "name": "Oncer", "background": "#111111", "foreground": "#EDEDED", "cursor": "#EDEDED", "selection": "#2A2A2A", "black": "#1A1A1A", "red": "#F87171", "green": "#6EE7B7", "yellow": "#FBBF24", "blue": "#93C5FD", "magenta": "#C4B5FD", "cyan": "#7CC4F5", "white": "#EDEDED", "brightBlack": "#6B6B6B", "brightRed": "#F87171", "brightGreen": "#6EE7B7", "brightYellow": "#FBBF24", "brightBlue": "#93C5FD", "brightMagenta": "#C4B5FD", "brightCyan": "#7CC4F5", "brightWhite": "#FFFFFF" }
+# A soft terminal look. The accent (green) marks the prompt, COMMITTED and the
+# one-record line; red the duplicates; yellow the timeouts.
+Set MarginFill "docs/assets/gif-bg.png"
+Set Theme { "name": "Oncer", "background": "#1E2127", "foreground": "#ABB2BF", "cursor": "#E6E6E6", "selection": "#3E4451", "black": "#1E2127", "red": "#F28B82", "green": "#6EE7B7", "yellow": "#F2C97D", "blue": "#8AB4F8", "magenta": "#C4B5FD", "cyan": "#8AB4F8", "white": "#E6E6E6", "brightBlack": "#5C6370", "brightRed": "#F28B82", "brightGreen": "#6EE7B7", "brightYellow": "#F2C97D", "brightBlue": "#8AB4F8", "brightMagenta": "#C4B5FD", "brightCyan": "#8AB4F8", "brightWhite": "#E6E6E6" }
 
 Set Shell "bash"
+Set FontFamily "JetBrains Mono, Fira Code, monospace"
 Set FontSize 20
+Set LineHeight 1.4
 Set Width 1200
-Set Height 680
-Set Padding 24
-Set Margin 40
+Set Height 980
+Set Padding 32
+Set Margin 48
 Set WindowBar Colorful
-Set BorderRadius 10
+Set BorderRadius 14
 Set TypingSpeed 35ms
 
 Hide
-Type "source .venv/bin/activate && export PS1='$ ' && clear"
+Type `source .venv/bin/activate; PS1='\[\e[32m\]$\[\e[97m\] '; trap 'printf "\e[0m"' DEBUG; clear`
 Enter
 Sleep 500ms
 Show
