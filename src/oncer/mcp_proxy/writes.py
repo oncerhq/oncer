@@ -19,6 +19,7 @@ from oncer.core.results import AgentMessages, ProbeResult
 from oncer.core.spec import ActionSpec
 from oncer.mcp_proxy import replies
 from oncer.mcp_proxy.config import ProbeRule, WriteTool
+from oncer.mcp_proxy.normalize import Normalizer, normalize_value, normalized
 from oncer.mcp_proxy.paths import PathError, follow
 from oncer.mcp_proxy.upstream import (
     NotAToolResultError,
@@ -51,6 +52,8 @@ class CallExtras:
     """The upstream's last answer to the write (a result or an error result)."""
     error: BaseException | None = None
     """The last exception the upstream call raised, if any."""
+    sent_arguments: Arguments | None = None
+    """The arguments as the model sent them; the ledger sees them normalized."""
     found_record: object = None
     """The one record a probe matched during this call. Kept in memory for the
     reply only, never stored."""
@@ -109,11 +112,13 @@ class GuardedWrite:
 
     async def call(self, arguments: Arguments, extras: CallExtras) -> ToolReply:
         """Run the write as the mode says, and build the reply the model sees."""
+        extras.sent_arguments = arguments
+        identified = cast(Arguments, normalized(arguments, self.config.normalize))
         token = _EXTRAS.set(extras)
         try:
             if self.mode is Mode.SHADOW:
-                return await self._shadow(arguments)
-            return await self._enforce(arguments, extras)
+                return await self._shadow(identified)
+            return await self._enforce(identified, extras)
         finally:
             _EXTRAS.reset(token)
 
@@ -187,7 +192,10 @@ class GuardedWrite:
             raise RuntimeError("this session may only run probes, never writes")
         extras = _EXTRAS.get(None) or CallExtras()
         extras.attempts += 1
-        sent, meta = dict(arguments), dict(extras.meta)
+        # The upstream gets the model's own spelling, not the normalized one.
+        original = extras.sent_arguments
+        sent = dict(arguments if original is None else original)
+        meta = dict(extras.meta)
         inject = self.config.inject_key
         # Shadow mode never changes what the upstream receives.
         if inject is not None and self.mode is Mode.ENFORCE:
@@ -222,14 +230,17 @@ class GuardedWrite:
         extras = _EXTRAS.get(None)
         if extras is not None:
             extras.probes += 1
+        original = None if extras is None else extras.sent_arguments
         result = await self._upstream.session.call_tool(
             rule.tool,
-            _probe_arguments(rule, arguments),
+            _probe_arguments(rule, arguments if original is None else original),
             read_timeout_seconds=self.config.timeout,
         )
         if not isinstance(result, CallToolResult) or result.is_error:
             raise ProbeToolError(f"the probe tool {rule.tool} returned an error")
-        verdict, record = _judge(rule, arguments, result_json(result))
+        verdict, record = _judge(
+            rule, arguments, result_json(result), self.config.normalize
+        )
         if extras is not None and verdict.kind == "found":
             extras.found_record = record
         return verdict
@@ -245,7 +256,10 @@ def _probe_arguments(rule: ProbeRule, arguments: Arguments) -> dict[str, object]
 
 
 def _judge(
-    rule: ProbeRule, arguments: Arguments, data: object
+    rule: ProbeRule,
+    arguments: Arguments,
+    data: object,
+    normalize: Mapping[str, Normalizer] | None = None,
 ) -> tuple[ProbeResult, object]:
     """0 matching records: not found; 1: found (with the record); more: ambiguous."""
     try:
@@ -254,7 +268,12 @@ def _judge(
         raise ProbeToolError(f"the probe result has no list at {error}") from None
     if not isinstance(records, list):
         raise ProbeToolError(f"the probe result at {rule.results!r} isn't a list")
-    wanted = {field: follow(arguments, path) for field, path in rule.match.items()}
+    rules = normalize or {}
+    # A record field matched against a normalized argument is compared normalized.
+    wanted = {
+        field: (follow(arguments, path), rules.get(path))
+        for field, path in rule.match.items()
+    }
     matching = [record for record in records if _matches(record, wanted)]
     refs = [_ref(rule, record) for record in matching]
     evidence = {"probe_tool": rule.tool, "matching": len(matching)}
@@ -265,12 +284,17 @@ def _judge(
     return ProbeResult.found(external_ref=refs[0], evidence=evidence), matching[0]
 
 
-def _matches(record: object, wanted: Mapping[str, object]) -> bool:
-    for path, value in wanted.items():
+def _matches(
+    record: object, wanted: Mapping[str, tuple[object, Normalizer | None]]
+) -> bool:
+    for path, (value, rule) in wanted.items():
         try:
-            if follow(record, path) != value:
-                return False
+            found = follow(record, path)
         except PathError:
+            return False
+        if rule is not None:
+            found, value = normalize_value(rule, found), normalize_value(rule, value)
+        if found != value:
             return False
     return True
 

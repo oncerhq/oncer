@@ -91,3 +91,8 @@ def test_the_example_enforces_and_shows_shadow_as_an_option() -> None:
     text = (EXAMPLES / "oncer-mcp.toml").read_text()
     assert load_config(EXAMPLES / "oncer-mcp.toml", {}).mode == "enforce"
     assert '# mode = "shadow"' in text
+
+
+def test_the_example_treats_respellings_of_its_key_as_one_write() -> None:
+    [write] = load_config(EXAMPLES / "oncer-mcp.toml", {}).write
+    assert write.normalize == {"email": "lower", "name": "casefold-strip"}
