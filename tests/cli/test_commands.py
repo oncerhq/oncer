@@ -11,7 +11,9 @@ from pydantic import BaseModel
 from secret_samples import SECRETS
 
 import oncer
+from oncer.core.models import ListFilter
 from oncer.store.base import LedgerStore
+from oncer.store.sqlite import SqliteStore
 
 PHONE = "+55 11 99999-0000"
 
@@ -63,13 +65,17 @@ async def test_list_timeline_and_resolve_round_trip(
     assert lines[0].split() == [
         "CREATED",
         "STATUS",
+        "MODE",
         "TYPE",
         "ATTEMPTS",
         "REF",
         "ACTION",
         "ID",
     ]
-    assert any(done in line and "COMMITTED" in line and "c_1" in line for line in lines)
+    assert any(
+        done in line and "COMMITTED" in line and "enforce" in line and "c_1" in line
+        for line in lines
+    )
     assert any(lost in line and "UNKNOWN (needs a person)" in line for line in lines)
 
     unknown = await cli("list", "--store", store_url, "--status", "UNKNOWN")
@@ -286,3 +292,76 @@ async def test_no_command_prints_a_secret(tmp_path: Path, cli: CliRunner) -> Non
         assert PHONE not in output
         assert SECRETS[2] not in output
     assert "[REDACTED]" in outputs[2]  # the error message and the note
+
+
+async def test_a_plain_file_path_is_a_store(tmp_path: Path, cli: CliRunner) -> None:
+    async with opened(f"sqlite:///{tmp_path / 'l.db'}"):
+        pass
+    listed = await cli("list", "--store", str(tmp_path / "l.db"))
+    assert (listed.code, listed.err) == (0, "")
+
+
+async def test_a_ledger_that_cannot_be_opened_is_one_line(
+    tmp_path: Path, cli: CliRunner
+) -> None:
+    (tmp_path / "dir.db").mkdir()  # exists, but isn't a file SQLite can open
+    for command in ("list", "recover"):
+        result = await cli(command, "--store", str(tmp_path / "dir.db"))
+        assert result.code == 1
+        assert len(result.err.splitlines()) == 1, result.err
+        assert result.err.startswith("oncer: ")
+        assert "Traceback" not in result.err
+
+
+async def test_unexpected_errors_are_one_line_and_debug_shows_the_traceback(
+    tmp_path: Path, cli: CliRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite:///{tmp_path / 'l.db'}"
+    async with opened(url):
+        pass
+
+    async def broken(*args: object, **kwargs: object) -> None:
+        raise KeyError("a stored value that must not be printed")
+
+    monkeypatch.setattr(SqliteStore, "list", broken)
+    plain = await cli("list", "--store", url)
+    assert plain.code == 1
+    assert plain.err == (
+        "oncer: unexpected error (KeyError); run again with --debug for the details\n"
+    )
+    debug = await cli("--debug", "list", "--store", url)
+    assert debug.code == 1
+    assert "Traceback" in debug.err and "must not be printed" in debug.err
+    assert (await cli("list", "--store", url, "--debug")).err.count("Traceback") == 1
+
+
+async def test_shadow_actions_are_marked_in_list_and_resolve(
+    store_url: str, cli: CliRunner
+) -> None:
+    async def save(contact: Contact) -> str:
+        raise TimeoutError("no response")
+
+    async with opened(store_url) as store:
+        action = oncer.wrap(
+            save,
+            type="crm.create_contact",
+            keys=lambda contact: {"email": contact.email},
+            mode="shadow",
+            store=store,
+        )
+        with pytest.raises(TimeoutError):
+            await action(Contact(email="lost@example.com"))
+        [row] = await store.list(ListFilter())
+
+    listed = await cli("list", "--store", store_url)
+    [line] = [line for line in listed.out.splitlines() if row.action_id in line]
+    assert "shadow" in line.split()
+
+    resolved = await cli(
+        "resolve", row.action_id, "--failed", "--by", "jay", "--store", store_url
+    )
+    assert resolved.code == 0
+    assert resolved.out.splitlines()[1] == (
+        "This was a shadow-mode action: Oncer only observed it and blocked nothing."
+        " Resolving it records what happened; it changes nothing in the other system."
+    )

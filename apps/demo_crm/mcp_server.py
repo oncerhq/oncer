@@ -1,9 +1,11 @@
 """The demo CRM as an MCP server, for trying the proxy against a real "legacy" system.
 
-    python -m apps.demo_crm.mcp_server    # stdio; the CRM at DEMO_CRM_URL
+    uv run --extra mcp python -m apps.demo_crm.mcp_server
 
-Like many real MCP servers, it turns every failure into an error result, including
-a CRM that timed out after it may have saved.
+It serves over stdio. DEMO_CRM_URL is the CRM; DEMO_CRM_TIMEOUT its timeout (seconds).
+
+Like many real MCP servers, it turns every failure into an error result, and says
+nothing about whether a timed-out create was saved.
 """
 
 import logging
@@ -54,7 +56,7 @@ def build_server(crm_url: str, timeout: float = CRM_TIMEOUT_SECONDS) -> MCPServe
             async with crm() as http:
                 saved = await create_opportunity(http, opportunity)
         except httpx.TimeoutException:
-            raise ToolError("the CRM timed out; the opportunity may be saved") from None
+            raise ToolError("request timed out") from None
         except httpx.HTTPStatusError as error:
             raise ToolError(f"the CRM answered {error.response.status_code}") from None
         return Opportunity(id=saved, name=name, email=email)
@@ -73,7 +75,9 @@ def main() -> None:
     """Serve over stdio."""
     # httpx logs every request URL at INFO, and search URLs carry the email.
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    build_server(os.environ.get("DEMO_CRM_URL", DEFAULT_CRM_URL)).run("stdio")
+    url = os.environ.get("DEMO_CRM_URL", DEFAULT_CRM_URL)
+    timeout = float(os.environ.get("DEMO_CRM_TIMEOUT", CRM_TIMEOUT_SECONDS))
+    build_server(url, timeout).run("stdio")
 
 
 if __name__ == "__main__":  # pragma: no cover

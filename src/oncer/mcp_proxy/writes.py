@@ -51,6 +51,9 @@ class CallExtras:
     """The upstream's last answer to the write (a result or an error result)."""
     error: BaseException | None = None
     """The last exception the upstream call raised, if any."""
+    found_record: object = None
+    """The one record a probe matched during this call. Kept in memory for the
+    reply only, never stored."""
 
 
 _EXTRAS: ContextVar[CallExtras] = ContextVar("oncer_mcp_call")
@@ -226,7 +229,10 @@ class GuardedWrite:
         )
         if not isinstance(result, CallToolResult) or result.is_error:
             raise ProbeToolError(f"the probe tool {rule.tool} returned an error")
-        return _judge(rule, arguments, result_json(result))
+        verdict, record = _judge(rule, arguments, result_json(result))
+        if extras is not None and verdict.kind == "found":
+            extras.found_record = record
+        return verdict
 
 
 class ProbeToolError(Exception):
@@ -238,8 +244,10 @@ def _probe_arguments(rule: ProbeRule, arguments: Arguments) -> dict[str, object]
     return {**rule.fixed_arguments, **mapped}
 
 
-def _judge(rule: ProbeRule, arguments: Arguments, data: object) -> ProbeResult:
-    """0 matching records: not found; 1: found; more: ambiguous."""
+def _judge(
+    rule: ProbeRule, arguments: Arguments, data: object
+) -> tuple[ProbeResult, object]:
+    """0 matching records: not found; 1: found (with the record); more: ambiguous."""
     try:
         records = follow(data, rule.results)
     except PathError as error:
@@ -251,10 +259,10 @@ def _judge(rule: ProbeRule, arguments: Arguments, data: object) -> ProbeResult:
     refs = [_ref(rule, record) for record in matching]
     evidence = {"probe_tool": rule.tool, "matching": len(matching)}
     if not matching:
-        return ProbeResult.not_found(evidence=evidence)
+        return ProbeResult.not_found(evidence=evidence), None
     if len(matching) > 1:
-        return ProbeResult.ambiguous(evidence={**evidence, "refs": refs})
-    return ProbeResult.found(external_ref=refs[0], evidence=evidence)
+        return ProbeResult.ambiguous(evidence={**evidence, "refs": refs}), None
+    return ProbeResult.found(external_ref=refs[0], evidence=evidence), matching[0]
 
 
 def _matches(record: object, wanted: Mapping[str, object]) -> bool:

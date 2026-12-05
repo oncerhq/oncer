@@ -170,4 +170,7 @@ async def test_mcp_config_problems_are_one_line_errors(
         "shadow-report", "--store", store_url, "--probe", "--mcp-config", str(bad)
     )
     assert unstartable.code == 1
-    assert unstartable.err.startswith("oncer: couldn't start the upstream server: ")
+    assert unstartable.err.startswith(
+        "oncer: couldn't start the upstream server (/no/such/command): "
+    )
+    assert len(unstartable.err.splitlines()) == 1

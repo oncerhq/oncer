@@ -237,9 +237,15 @@ def test_bad_env_mode_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         ("sqlite:///oncer.db", Path("oncer.db")),
         ("sqlite:////tmp/x.db", Path("/tmp/x.db")),
+        ("oncer.db", Path("oncer.db")),
+        ("ledgers/oncer.db", Path("ledgers/oncer.db")),
+        ("/tmp/x.db", Path("/tmp/x.db")),
+        ("~/x.db", Path.home() / "x.db"),
+        ("sqlite:///~/x.db", Path.home() / "x.db"),
+        ("C:\\ledgers\\x.db", Path("C:\\ledgers\\x.db")),
     ],
 )
-def test_sqlite_urls(url: str, path: Path) -> None:
+def test_sqlite_urls_and_plain_paths(url: str, path: Path) -> None:
     assert config.parse_sqlite_url(url) == path
 
 
@@ -248,7 +254,9 @@ def test_sqlite_urls(url: str, path: Path) -> None:
     [
         "mysql://x",
         "sqlite:///",
-        "oncer.db",
+        "sqlite://oncer.db",
+        "file:oncer.db",
+        "",
         "postgresql://h/db?prepared_statements=sometimes",
     ],
 )
@@ -447,3 +455,29 @@ def test_declared_actions_are_found_by_type_while_they_exist() -> None:
     gc.collect()
     assert declared_actions("test.registry.one") == []
     assert declared_actions("test.registry.never") == []
+
+
+async def test_a_plain_path_store_opens_a_sqlite_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    oncer.configure(store="ledgers.db")
+    try:
+        store = await config.current_store()
+        assert isinstance(store, SqliteStore)
+        assert (tmp_path / "ledgers.db").is_file()
+    finally:
+        await config.close_current_store()
+        oncer.configure()
+
+
+async def test_a_plain_path_in_oncer_store_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ONCER_STORE", str(tmp_path / "env.db"))
+    oncer.configure()
+    try:
+        assert isinstance(await config.current_store(), SqliteStore)
+        assert (tmp_path / "env.db").is_file()
+    finally:
+        await config.close_current_store()

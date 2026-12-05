@@ -11,7 +11,7 @@ from oncer.core.errors import (
     ActionNotFoundError,
     StatusConflictError,
 )
-from oncer.core.models import ActionEvent, ActionRow, EventType, ListFilter
+from oncer.core.models import ActionEvent, ActionRow, EventType, ListFilter, Mode
 from oncer.core.recovery import recover_store
 from oncer.core.resolution import resolve
 from oncer.core.status import Status
@@ -56,13 +56,14 @@ async def list_actions(
     if not rows:
         print("No actions match.")
         return
-    table = [("CREATED", "STATUS", "TYPE", "ATTEMPTS", "REF", "ACTION ID")]
+    table = [("CREATED", "STATUS", "MODE", "TYPE", "ATTEMPTS", "REF", "ACTION ID")]
     for row in rows:
         shown = NEEDS_A_PERSON if row.action_id in flagged else row.status.value
         table.append(
             (
                 format_time(row.created_at),
                 shown,
+                row.mode.value,
                 row.action_type,
                 str(row.attempts),
                 row.external_ref or "-",
@@ -137,6 +138,12 @@ async def resolve_action(
     except (ActionBusyError, ValueError) as error:
         raise CliError(str(error)) from None
     print(f"{action_id} is now {status.value} (resolved by {by.strip()}).")
+    if (await store.get(action_id)).mode is Mode.SHADOW:
+        print(
+            "This was a shadow-mode action: Oncer only observed it and blocked"
+            " nothing. Resolving it records what happened; it changes nothing in"
+            " the other system."
+        )
 
 
 async def recover_actions(store: LedgerStore) -> None:

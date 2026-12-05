@@ -1,25 +1,30 @@
-# The demo CRM's MCP server behind the Oncer proxy.
-# Start the CRM first: uv run python -m apps.demo_crm
-# Then point your MCP client at: oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml
+# The demo CRM's MCP server behind the Oncer proxy. Run from the repository root:
+#   uv run python -m apps.demo_crm                      # the CRM, in one terminal
+#   uv run --extra mcp oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml
 
-store = "sqlite:///oncer.db"
-mode = "shadow"            # start in shadow; switch to "enforce" when ready
+store = "oncer.db"           # a file path, sqlite:////abs/path.db or postgresql://...
+mode = "enforce"             # repeats are not sent; unclear outcomes are checked
+# mode = "shadow"            # or: forward everything unchanged and only record
 
 [upstream]
 command = "uv"
-args = ["run", "python", "-m", "apps.demo_crm.mcp_server"]
+args = ["run", "--extra", "mcp", "python", "-m", "apps.demo_crm.mcp_server"]
 env = { DEMO_CRM_URL = "http://127.0.0.1:8100" }
 
 [[write]]
 tool = "create_opportunity"
-key = ["email"]            # the business arguments that identify the write
+# What makes two calls the same write: one opportunity per contact *and* name. A
+# model that repeats "create Website redesign for ana@example.com" is stopped;
+# a second, differently named opportunity for the same contact still goes through.
+# (key = ["email"] alone would allow only one opportunity per contact, ever.)
+key = ["email", "name"]
 sensitive_fields = ["phone"]
-external_ref = "id"        # where the created record's ID is in the result
-store_payload = true       # lets `oncer shadow-report --probe` check it later
+external_ref = "id"          # where the created record's ID is in the result
+store_payload = true         # lets `oncer shadow-report --probe` check it later
 
-[write.probe]
+[write.probe]                # after a timeout: did the create happen?
 tool = "search_opportunities"
 arguments = { email = "email" }
 results = "results"
-match = { email = "email" }
+match = { email = "email", name = "name" }  # the same fields as the key
 external_ref = "id"

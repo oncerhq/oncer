@@ -114,7 +114,12 @@ def _committed(
             "Oncer: this write happened: a check of the system found it, so it was"
             f" not sent again ({action}{ref})."
         )
-        content, structured = [], None
+        content, structured = _found(extras.found_record, output_schema)
+        if structured is not None:
+            line += (
+                " The result shown is the record that check found, not the reply"
+                " to the original call."
+            )
     else:
         when = format_time(row.updated_at)
         line = (
@@ -150,6 +155,16 @@ def _kept(row: ActionRow) -> tuple[list[ContentBlock], dict[str, JsonValue] | No
     ]
     structured = kept.get("structured")
     return content, structured if isinstance(structured, dict) else None
+
+
+def _found(
+    record: object, schema: dict[str, object] | None
+) -> tuple[list[ContentBlock], dict[str, JsonValue] | None]:
+    # The record the probe found stands in for the lost result only when it has
+    # the shape the tool promises.
+    if schema is None or not isinstance(record, dict) or not _fits(record, schema):
+        return [], None
+    return [_text(json.dumps(record, indent=2))], record
 
 
 def _fits(
