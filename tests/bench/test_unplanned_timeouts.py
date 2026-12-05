@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from bench_support import TIME_SCALE
 
 from apps.bench.drivers import ApiDriver
 from apps.bench.harness import BenchSettings, run_bench
@@ -27,11 +28,15 @@ def settings(out: Path) -> BenchSettings:
         scenarios=("repeat_call",),
         out=out,
         response_timeout=UNIT,
+        time_scale=TIME_SCALE,
     )
 
 
 def slow_first_response(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
-    """The CRM answers the first create late, as on a busy CI machine."""
+    """The CRM answers the first create late, as on a busy CI machine.
+
+    `seconds` is at the published scale; it's scaled like the bench's own timings.
+    """
     original = ApiDriver.create
     calls = itertools.count(1)
 
@@ -39,7 +44,7 @@ def slow_first_response(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None
         self: ApiDriver, opportunity: NewOpportunity, faults: Mapping[str, str]
     ) -> str:
         if next(calls) == 1:
-            faults = {**faults, "slow_save": str(seconds)}
+            faults = {**faults, "slow_save": str(seconds * TIME_SCALE)}
         return await original(self, opportunity, faults)
 
     monkeypatch.setattr(ApiDriver, "create", create)
@@ -98,7 +103,7 @@ async def test_an_unfaulted_call_in_a_timing_scenario_waits_patiently(
     ) -> str:
         if opportunity.email not in seen and not faults:
             seen.add(opportunity.email)
-            faults = {"slow_save": str(UNIT * 1.3)}
+            faults = {"slow_save": str(UNIT * 1.3 * TIME_SCALE)}
         return await original(self, opportunity, faults)
 
     monkeypatch.setattr(ApiDriver, "create", slow_first_call_of_each_run)

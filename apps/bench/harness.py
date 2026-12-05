@@ -44,6 +44,9 @@ class BenchSettings:
     """Override the driver's response timeout (tests use a short one)."""
     patient_timeout: float = PATIENT_TIMEOUT
     """The client timeout where no timing fault is injected (tests may shorten it)."""
+    time_scale: float = 1.0
+    """Multiplies every timeout, delay and wait. Tests only: a larger scale keeps a
+    stalled CI runner from changing outcomes; the published table uses 1."""
 
     @property
     def driver_name(self) -> str:
@@ -64,6 +67,7 @@ class BenchSettings:
             "driver": self.driver_name,
             "concurrency": self.concurrency,
             "scenarios": list(self.scenarios),
+            "time_scale": self.time_scale,
         }
 
 
@@ -89,7 +93,8 @@ async def run_bench(settings: BenchSettings) -> list[Row]:
                 runs=settings.runs,
                 concurrency=settings.concurrency,
                 ledger_dir=ledger_dir,
-                patient_timeout=settings.patient_timeout,
+                patient_timeout=settings.patient_timeout * settings.time_scale,
+                time_scale=settings.time_scale,
             )
             for scenario in settings.selected():
                 for runner in RUNNERS:
@@ -102,15 +107,14 @@ async def run_bench(settings: BenchSettings) -> list[Row]:
 
 @asynccontextmanager
 async def _driver(settings: BenchSettings, base_url: str) -> AsyncIterator[Driver]:
-    timeout = settings.response_timeout
+    default = BROWSER_RESPONSE_TIMEOUT if settings.browser else API_RESPONSE_TIMEOUT
+    # Scenario delays and waits are multiples of this, so they scale with it.
+    timeout = (settings.response_timeout or default) * settings.time_scale
     if settings.browser:
-        sessions = settings.concurrency
-        async with browser_driver(
-            base_url, sessions, timeout or BROWSER_RESPONSE_TIMEOUT
-        ) as driver:
+        async with browser_driver(base_url, settings.concurrency, timeout) as driver:
             yield driver
     else:
-        async with api_driver(base_url, timeout or API_RESPONSE_TIMEOUT) as driver:
+        async with api_driver(base_url, timeout) as driver:
             yield driver
 
 

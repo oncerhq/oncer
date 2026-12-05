@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from bench_support import TIME_SCALE
 from demo_crm_support import skip_if_chromium_missing
 from playwright.async_api import Error as PlaywrightError
 
@@ -36,6 +37,7 @@ def settings(out: Path, **changes: object) -> BenchSettings:
         scenarios=SCENARIO_NAMES,
         out=out,
         response_timeout=0.3,
+        time_scale=TIME_SCALE,
     )
     return BenchSettings(**{**asdict(base), **changes})
 

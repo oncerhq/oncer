@@ -39,6 +39,7 @@ async def work(
     point: str,
     ledger: str,
     opportunity: NewOpportunity,
+    lease_ttl: float = CRASH_LEASE_TTL,
 ) -> None:
     """Make the call, and hang at `point` until killed."""
     async with _driver(driver_name, base_url) as driver:
@@ -57,7 +58,7 @@ async def work(
             store = await SqliteStore.open(ledger)
             try:
                 action = oncer_action(
-                    create, driver, store, visibility_delay=0, lease_ttl=CRASH_LEASE_TTL
+                    create, driver, store, visibility_delay=0, lease_ttl=lease_ttl
                 )
                 await action(opportunity)
             finally:
@@ -66,7 +67,7 @@ async def work(
 
 def main(argv: list[str]) -> None:
     """Parse the arguments and run the worker."""
-    driver_name, base_url, runner, point, ledger, opportunity = argv
+    driver_name, base_url, runner, point, ledger, opportunity, lease_ttl = argv
     asyncio.run(
         work(
             driver_name,
@@ -75,6 +76,7 @@ def main(argv: list[str]) -> None:
             point,
             ledger,
             NewOpportunity.model_validate_json(opportunity),
+            float(lease_ttl),
         )
     )
 
