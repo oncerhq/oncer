@@ -5,8 +5,7 @@ repo_url: https://github.com/oncerhq/oncer
 repo_name: oncerhq/oncer
 edit_uri: ""
 copyright: >-
-  Oncer is Apache-2.0 and stays that way.
-  Building tools for teams running agents in production:
+  Oncer is open source (Apache-2.0). Running agents in production?
   <a href="mailto:jay@oncer.dev">jay@oncer.dev</a>
 
 docs_dir: docs

@@ -6,8 +6,8 @@ without idempotency keys: portals, ERPs, EHRs, CRMs and web forms.**
 [oncer.dev](https://oncer.dev) · [Docs](https://docs.oncer.dev) ·
 [Benchmark](docs/benchmark.md) · Apache-2.0
 
-Oncer is open source and stays that way. Running agents in production as a team?
-See [For teams](#for-teams).
+Oncer is open source (Apache-2.0). Running agents in production and want
+help getting it right? I'd love to talk: [jay@oncer.dev](mailto:jay@oncer.dev)
 
 ## The problem
 
@@ -135,7 +135,7 @@ after saving), with only Oncer's search wait changed:
 | Misconfigured: search wait shorter than the system's delay (0.5s) | 16 / 0 | 16 / 0 / 0 |
 
 A probe can't see a record before the system shows it: set `visibility_delay` to
-at least the system's delay, or run shadow mode first to measure it.
+at least the system's delay, or run shadow mode first to check whether your wait is long enough.
 
 Run it yourself from a checkout with `uv run oncer bench` (about 30 seconds).
 Definitions, the full table and every scenario are in
@@ -176,13 +176,6 @@ More in [Limits and FAQ](https://docs.oncer.dev/limits-faq/).
 [CLI](https://docs.oncer.dev/cli/) ·
 [Shadow mode](https://docs.oncer.dev/shadow-mode/) ·
 [Why check-then-retry isn't enough](https://docs.oncer.dev/check-then-retry/)
-
-## For teams
-
-Oncer is Apache-2.0 and stays that way. We're building tools for teams running
-agents in production: a hosted ledger, a review queue for actions that need a
-person, and an audit trail. None of these are available yet; we're working with a
-few design partners now. Contact: [jay@oncer.dev](mailto:jay@oncer.dev).
 
 ## License
 

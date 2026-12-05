@@ -27,3 +27,6 @@ bench-results/
 
 # Built docs site (mkdocs build)
 site/
+
+# Private notes
+POST_LAUNCH.md

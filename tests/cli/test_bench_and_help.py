@@ -42,7 +42,9 @@ def test_help_ends_with_the_docs_and_the_contact(
     with pytest.raises(SystemExit):
         main(["--help"])
     out = capsys.readouterr().out
-    assert out.rstrip().endswith("Contact: jay@oncer.dev")
+    assert out.rstrip().endswith(
+        "Oncer is open source (Apache-2.0). Running agents in production? jay@oncer.dev"
+    )
     assert "Docs: https://docs.oncer.dev" in out
     for command in ("demo", "bench", "timeline", "mcp-proxy"):
         assert f"    {command}" in out

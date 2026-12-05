@@ -38,8 +38,7 @@ Examples: oncer list --status UNKNOWN; oncer timeline act_...;
 oncer shadow-report --since 7d
 
 Docs: https://docs.oncer.dev
-Oncer is Apache-2.0. Building for teams running agents in production?
-Contact: jay@oncer.dev"""
+Oncer is open source (Apache-2.0). Running agents in production? jay@oncer.dev"""
 
 
 def main(argv: Sequence[str] | None = None) -> int:

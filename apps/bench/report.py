@@ -207,7 +207,7 @@ MISCONFIGURATION_TEXT = (
     "The same system twice: a lost response after the save, and new records that"
     " show up in search only after a delay. A probe can't see a record before the"
     " system shows it, so set `visibility_delay` to at least the system's delay, or"
-    " run shadow mode first to measure it."
+    " run shadow mode first to check whether your wait is long enough."
 )
 
 
