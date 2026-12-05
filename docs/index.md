@@ -21,7 +21,9 @@ oncer demo
 - [MCP proxy](mcp-proxy.md): put Oncer in front of any MCP server, no code.
 - [Shadow mode](shadow-mode.md): see what Oncer would catch before it changes
   anything.
-- [Benchmark](benchmark.md): 601 duplicates from naive retries, 0 with Oncer.
+- [Benchmark](benchmark.md): on timeouts, lost replies and crashes, naive
+  retries created 101 duplicates; Oncer 0. Counting repeated calls and races
+  too: 601 vs 0.
 - [Limits and FAQ](limits-faq.md): what Oncer can't do.
 
 Oncer is open source (Apache-2.0). The code is on

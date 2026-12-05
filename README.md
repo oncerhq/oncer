@@ -4,7 +4,7 @@
 without idempotency keys: portals, ERPs, EHRs, CRMs and web forms.**
 
 [oncer.dev](https://oncer.dev) · [Docs](https://docs.oncer.dev) ·
-[Benchmark](docs/benchmark.md) · Apache-2.0
+[Benchmark](docs/benchmark.md)
 
 Oncer is open source (Apache-2.0). Running agents in production and want
 help getting it right? I'd love to talk: [jay@oncer.dev](mailto:jay@oncer.dev)
@@ -80,8 +80,8 @@ claude mcp add crm -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute
 The [config reference](https://docs.oncer.dev/mcp-proxy/) shows how to mark write
 tools and their probes.
 
-**Try it in shadow mode first:** with `mode="shadow"` (or `--shadow` on the proxy)
-Oncer only records, then `oncer shadow-report` shows what it would have caught.
+Start in shadow mode to see how often this is already happening: Oncer only
+records, and `oncer shadow-report` shows what it would have caught.
 
 ## How it works
 
@@ -110,8 +110,9 @@ record intent ──▶ call the system ──▶ clear answer ──▶ COMMITT
 
 ## Benchmark
 
-Across 8 scenarios × 100 runs, with 20% of calls faulted, against a demo CRM with
-no idempotency support: **naive retries created 601 duplicates; Oncer created 0.**
+**On timeouts, lost replies and crashes, naive retries created 101 duplicates;
+Oncer 0. Counting repeated calls and races too: 601 vs 0.** 8 scenarios × 100 runs, 20% of calls faulted, against a demo CRM with
+no idempotency support.
 
 | Scenario | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
 |:---|---:|---:|
@@ -124,24 +125,14 @@ no idempotency support: **naive retries created 601 duplicates; Oncer created 0.
 | Crash mid-call, then restart | 9 / 0 | 0 / 0 / 0 |
 | Search lags behind saves | 16 / 0 | 0 / 0 / 0 |
 
-### What happens if Oncer is misconfigured
-
-The same system twice (a lost response, and search that shows new records 2s
-after saving), with only Oncer's search wait changed:
-
-| Setup | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
-|:---|---:|---:|
-| Search wait longer than the system's delay (2.5s) | 16 / 0 | 0 / 0 / 0 |
-| Misconfigured: search wait shorter than the system's delay (0.5s) | 16 / 0 | 16 / 0 / 0 |
-
-A probe can't see a record before the system shows it: set `visibility_delay` to
-at least the system's delay, or run shadow mode first to check whether your wait is long enough.
+The CRM is simulated, with injected faults, so the result is reproducible.
+Real-world numbers come from shadow mode on your own system.
 
 Run it yourself from a checkout with `uv run oncer bench` (about 30 seconds).
-Definitions, the full table and every scenario are in
-[docs/benchmark.md](docs/benchmark.md).
+Definitions, the full table, every scenario and what a misconfigured wait does are
+in [docs/benchmark.md](docs/benchmark.md).
 
-## Honest limits
+## Limits
 
 - **Exactly-once only where a probe can check the real system.** Without a probe,
   or when it can't tell, Oncer still stops repeats and races by key, but an
@@ -149,6 +140,9 @@ Definitions, the full table and every scenario are in
 - **The probe adds latency on uncertain writes:** after a timeout Oncer waits
   `visibility_delay` (5s by default) before probing. Clear successes and failures
   aren't slowed, apart from one read before acting.
+- **The guarantee depends on configuration:** a search wait shorter than the
+  system's delay lets duplicates through (see the
+  [benchmark](docs/benchmark.md#what-happens-if-oncer-is-misconfigured)).
 - **The benchmark uses the real clock**, so a very busy machine can add timeouts
   nobody chose; it warns when that happens.
 
@@ -158,10 +152,10 @@ More in [Limits and FAQ](https://docs.oncer.dev/limits-faq/).
 
 - **Idempotency keys:** use them when the API supports them; the system
   deduplicates for you. Oncer is for when it doesn't.
-- **Durable execution (Temporal, DBOS, Dex):** these make workflows survive
+- **Durable execution (Temporal, DBOS, Restate):** these make workflows survive
   crashes and restarts, and leave the side effects inside a step for you to make
   idempotent. Oncer is that part, and works alongside them.
-- **Pre-execution guardrails (e.g. Salus):** these decide whether an action
+- **Pre-execution guardrails:** these decide whether an action
   should happen. Oncer makes sure an approved action happens once.
 - **Dedup libraries and unique constraints:** these work only inside your own
   database. The duplicate Oncer stops is in someone else's system.
