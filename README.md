@@ -1,351 +1,117 @@
 # Oncer
 
-Oncer makes AI agents' actions in other systems happen exactly once and report
-honestly. Every action returns `COMMITTED`, `FAILED` or `UNKNOWN`, never a guess.
+**Oncer stops AI agents from repeating writes when a call times out, for systems
+without idempotency keys: portals, ERPs, EHRs, CRMs and web forms.**
 
-Status: pre-release. The API may change before 0.1.
+[oncer.dev](https://oncer.dev) · [Docs](https://docs.oncer.dev) ·
+[Benchmark](docs/benchmark.md) · Apache-2.0
 
-To see it work, run `python -m oncer.demo`. It takes about 30 seconds and nothing
-leaves your machine.
+Oncer is open source and stays that way. Running agents in production as a team?
+See [For teams](#for-teams).
 
-## Example
+## The problem
+
+Your agent's save timed out. Did it happen? A timeout is an unknown, not a failure.
+
+- **Phantom failure:** the write happened, but the agent thinks it didn't. It
+  retries, and now there are two records, two emails, two orders.
+- **Phantom success:** the agent says "done", but the write never landed.
+
+Idempotency keys solve this where the system supports them. Most portals, ERPs,
+EHRs and older CRMs don't.
+
+![oncer demo: the same timed-out create, three ways](docs/demo.gif)
+
+*`oncer demo`: a CRM saves a contact, then times out. Retrying creates a
+duplicate. Searching first and then retrying still does, because search hasn't
+caught up yet. Oncer marks the call `UNKNOWN`, waits out the delay, probes, finds
+the record: `COMMITTED`, one record.*
+
+## Quickstart
+
+```bash
+pip install oncer
+oncer demo        # a few seconds, offline
+```
+
+Guard a function: say which arguments identify the write (`keys`) and how to look
+for it in the real system (`probe`). This runs as it is, against the demo's CRM:
 
 ```python
+import asyncio
+
 import oncer
+from oncer.demo import Contact, DemoCrm, Timing
+
+crm = DemoCrm(Timing())  # saves, then times out on the first call; search lags 1s
+
+
+def find_contact(contact: Contact) -> oncer.ProbeResult:
+    found = crm.search(contact.email)
+    if len(found) == 1:
+        return oncer.ProbeResult.found(found[0])
+    return oncer.ProbeResult.ambiguous() if found else oncer.ProbeResult.not_found()
+
 
 @oncer.action(
     type="crm.create_contact",
-    keys=lambda contact: {"email": contact.email},
-    probe=find_contact_by_email,  # returns oncer.ProbeResult
-    external_ref=lambda response: response["id"],
-    sensitive_fields=["phone"],
+    keys=lambda contact: {"email": contact.email.lower()},
+    probe=find_contact,
+    visibility_delay=1.5,  # at least the time search takes to show a new record
 )
-async def create_contact(contact: Contact) -> dict:
-    return await crm.contacts.create(contact.model_dump())
+async def create_contact(contact: Contact) -> str:
+    return await crm.create(contact)
 
-result = await create_contact(contact)
-result.status         # COMMITTED, FAILED or UNKNOWN
-result.agent_message  # what the agent may tell the user
+
+ana = Contact(name="Ana Souza", email="ana@example.com")
+result = asyncio.run(create_contact.run(ana))
+print(result.status, result.external_ref)  # COMMITTED c_1
+print(result.agent_message)
 ```
 
-`await create_contact.run(contact)` does the same and is typed as
-`OncerResult[dict]`; use it when your type checker should know the result type.
-From plain (non-async) code use `create_contact.run_sync(contact)`, or
-`oncer.sync.wrap(function, ...)`.
+Then `oncer timeline last` shows what happened, step by step.
 
-When a call's outcome is unclear (a timeout, a lost connection), Oncer runs the
-probe. If the probe finds the record, the action is `COMMITTED`; if it confirms
-nothing was saved, Oncer calls again, up to 3 attempts in all
-(`auto_retry_after_not_found=2`, the default). It never retries without that
-confirmation.
-
-Many systems take a few seconds before a new record shows up in search, so Oncer
-waits `visibility_delay` seconds (default 5) before probing. Set it to at least
-the longest delay you see in the real system; too short, and a probe can miss a
-record that exists. A probe receives the same arguments as the action, plus
-`ctx` if it declares a `ctx` parameter. If a probe raises, Oncer logs a warning,
-reports `UNKNOWN` and probes again on the next run.
-
-The probe is optional. Without one, the business keys still stop repeats and
-races, but an unclear outcome can't be checked automatically: the result is
-`UNKNOWN` with `result.needs_human` set, and the agent is told not to call again.
-The same happens when a probe finds something ambiguous. Once a person has
-checked the real system, settle it:
-
-```python
-await oncer.resolve(action_id, committed=True, by="jay", note="saw it in the CRM")
-```
-
-`committed=False` marks it `FAILED`, so the next run tries again.
-
-## Mark validation errors as definitive
-
-Oncer can't know whether an exception means "the system rejected this" or "we
-don't know what happened", so **an unclassified exception makes the action
-`UNKNOWN`**, never `FAILED`. That is the safe default, but it means a plain
-validation error (a malformed phone, a 422) blocks retries until a probe or a
-human resolves it.
-
-Tell Oncer which errors are definite rejections, in either of two ways:
-
-```python
-# 1. Raise DefinitiveFailure from the action.
-if response.status_code == 422:
-    raise oncer.DefinitiveFailure("CRM rejected the contact")
-
-# 2. Or classify errors when declaring it.
-@oncer.action(
-    ...,
-    classify_error=lambda error: (
-        oncer.classify_http_status(error.response.status_code)
-        if isinstance(error, httpx.HTTPStatusError)
-        else None  # None: keep the default (UNKNOWN)
-    ),
-)
-```
-
-A `FAILED` action can be called again, including with a corrected payload.
-
-## Shared resources and crashes
-
-Each run holds a lease on its action, renewed in the background, so two workers
-never run the same action at once. If a worker dies mid-call, its lease expires
-and the action becomes `UNKNOWN`; the next run probes it instead of repeating it.
-The next process to open the store logs a line such as
-`oncer: recovered 1 stuck action`. Call `await oncer.recover()` to run this check
-yourself.
-
-When several actions share something that can only do one thing at a time, such
-as one browser session per account, declare it:
-
-```python
-@oncer.action(
-    ...,
-    lease_keys=lambda task: [f"account:{task.account_id}"],
-    lease_wait=10.0,  # seconds to wait for the resource
-)
-```
-
-If it stays busy, the result is `FAILED` with `reason="busy"` and
-`retryable=True`: nothing was done, and calling again is safe. Only a hash of each
-key is stored.
-
-## Browser actions
-
-For systems without an API, `oncer[browser]` drives a web form with Playwright
-and checks the result by searching the UI:
-
-```python
-from urllib.parse import quote
-
-from oncer.connectors.browser import classify_browser_error, search_probe, submit_form
-
-@oncer.action(
-    type="crm.create_opportunity",
-    keys=lambda opp: {"email": opp.email},
-    probe=lambda opp, ctx: search_probe(
-        context,  # the logged-in session; the probe opens its own tab
-        url=f"/opportunities?email={quote(opp.email)}",
-        rows="table.results tr.result",  # 0: not found, 1: found, 2+: ambiguous
-        external_ref=lambda row: row.get_attribute("data-id"),
-    ),
-    classify_error=classify_browser_error,
-    lease_keys=lambda opp: [f"account:{login}"],  # one run per session at a time
-)
-async def create_opportunity(opp: Opportunity) -> str:
-    page = await context.new_page()
-    try:
-        return await submit_form(
-            page,
-            url="/opportunities/new",
-            fields={"#name": opp.name, "#email": opp.email},
-            submit="button[type=submit]",
-            confirmed="#saved-id",  # shown once the save went through
-            rejected=".form-error",  # shown when the form was refused
-        )
-    finally:
-        await page.close()
-```
-
-A failure before the submit click is a definite `FAILED`. From the moment the
-click is attempted, anything other than the `confirmed` or `rejected` element
-appearing in time makes the action `UNKNOWN`, and the probe settles it.
-
-The repository includes a small demo CRM with faults you can switch on (slow,
-lost or failed saves, delayed search results), for trying this out:
-`uv run python -m apps.demo_crm`, then log in as demo/demo at
-http://127.0.0.1:8100/login.
-
-## Storage
-
-Oncer stores its ledger in SQLite by default: `oncer.db` in the working
-directory, created on first use with a log line that says where. No
-`configure()` call is needed to start. In production, set `ONCER_STORE` to one
-fixed path or a Postgres URL, so every process shares one ledger. SQLite suits
-one machine. When workers run on several machines, use Postgres:
-
-```bash
-pip install 'oncer[postgres]'
-```
-
-```python
-oncer.configure(store="postgresql://user:password@host:5432/database")
-```
-
-or set `ONCER_STORE` to the same URL. Oncer creates its tables on first use, and
-lease expiry follows the database's clock, so workers agree on it even if their
-own clocks drift.
-
-Behind a connection pooler in transaction mode (PgBouncer, or the poolers in
-front of Supabase and Neon), turn off prepared statements, which those poolers
-can't keep:
-
-```python
-oncer.configure(store="postgresql://...?prepared_statements=false")
-```
-
-Poolers are supported this way, but so far Oncer is tested against plain Postgres
-only.
-
-## Results and stored data
-
-- `result.value` is the raw return value, in memory only. It is never stored, and
-  it is redacted in every serialised form (`model_dump`, `model_dump_json`, `repr`,
-  `str`).
-- Calling an already `COMMITTED` action again doesn't call the system again. It
-  returns `value=None` plus the stored `external_ref` and `evidence`.
-
-## Command line
-
-```bash
-oncer list --status UNKNOWN              # what needs attention
-oncer timeline <action_id>               # what happened to one action
-oncer resolve <action_id> --committed --by jay --ref c_123 --note "saw it in the CRM"
-oncer recover                            # stuck actions of dead workers -> UNKNOWN
-oncer shadow-report --since 7d           # what shadow mode would have caught
-oncer mcp-proxy --config oncer-mcp.toml  # the MCP proxy (see Use with MCP)
-```
-
-Every command reads the ledger from `--store`, else `ONCER_STORE`, else
-`./oncer.db`, and never creates one (except `mcp-proxy`, which writes to it). A
-store is a file path (`oncer.db`, `~/ledgers/oncer.db`), a `sqlite:///` URL or a
-`postgresql://` URL. Errors are one line; add `--debug` to see the traceback. `--json` prints machine-readable output for
-`list`, `timeline` and `shadow-report`.
-
-`shadow-report` counts the repeat calls, races and uncertain writes Oncer would
-have stopped. To see what actually happened, add `--probe --import yourapp.tools`:
-it imports the module that declares your actions and runs each flagged action's
-probe, reporting how many really created duplicates. To use `--probe`, run shadow
-mode with `store_payload=True`; the report lists any actions it couldn't check and
-why. Probing only records evidence. Add `--apply` to also move `UNKNOWN` actions
-exactly as enforce mode would. One exception: a probe that ran on a payload with
-redacted (sensitive) values is never trusted to move an action; that action is
-flagged for a person instead. Empty sensitive values are stored as they are, so
-only real values are redacted.
-
-## Use with MCP
-
-`oncer mcp-proxy` puts Oncer in front of any MCP server, with no change to your
-agent's code. It sits between the MCP client (Claude Desktop, Claude Code, the
-OpenAI Agents SDK, any MCP client) and one upstream server. Everything passes
-through untouched, except the tools you mark as writes, which go through the
-ledger.
-
-```bash
-pip install 'oncer[mcp]'
-oncer mcp-proxy --config oncer-mcp.toml            # add --shadow to only record
-```
-
-```toml
-store = "oncer.db"             # a file path, or postgresql://...
-mode = "enforce"               # the default; "shadow" only records
-
-[upstream]                     # a command (stdio), or url = "https://..." (+ headers)
-command = "npx"
-args = ["-y", "your-crm-mcp-server"]
-env = { CRM_TOKEN = "${CRM_TOKEN}" }   # ${NAME} comes from your environment
-
-[[write]]
-tool = "create_contact"
-key = ["email"]                # the arguments that identify this write
-sensitive_fields = ["phone"]
-external_ref = "id"            # where the new record's ID is in the result
-
-[write.probe]                  # how to check whether it happened
-tool = "search_contacts"
-arguments = { query = "email" }  # probe argument = the write's argument
-results = "results"            # the list of records in the probe's result
-match = { email = "email" }    # only records whose email matches count
-external_ref = "id"
-```
-
-The action ID comes from the `key` arguments only, never from the MCP request ID
-or the model's tool call ID, which change on every retry. So a model that calls
-`create_contact` again with the same email, in a later turn, doesn't create a
-second contact: it's told the write was already done, with the action ID and when.
-
-When the outcome is unclear (a timeout, a lost connection, or an error result that
-says "timed out"), the proxy runs the probe: one matching record means it happened,
-none means it's safe to try once more, several mean a person must look. Without a
-probe, a person decides (`oncer resolve`); the proxy never tells the model to try
-again. Every reply ends with one plain sentence saying whether the write happened,
-didn't, or is unknown. It starts "Oncer (the write guard between you and <server>):"
-so the model doesn't take it for the server's words, and the server's own error
-text is labelled as the server's. `_meta["io.oncer/result"]` has the status.
-
-Other `[[write]]` settings: `type` (default `mcp.<tool>`), `timeout` (60s),
-`visibility_delay`, `lease_ttl`, `lease_wait`, `auto_retry_after_not_found`,
-`uncertain_errors` (error text, matched as whole words, that means "unknown"),
-`store_payload`, `store_result` (keep the redacted result so a repeat can return
-it; by default only the reference is kept), and `inject_key`
-(`{ argument = "idempotency_key", meta = true }`) for servers that accept
-idempotency keys.
-`normalize = { email = "lower", name = "casefold-strip" }` makes spellings of a key
-argument count as the same write (`lower`, `strip`: trim and collapse spaces,
-`casefold-strip`: both); the upstream still receives what the model sent.
-
-On startup the proxy prints one line on stderr saying which mode it's in:
-`oncer mcp-proxy: enforcing (ledger: ...)`, or `oncer mcp-proxy: SHADOW MODE:
-observing only, nothing is blocked (...)`. `oncer list` shows each action's mode.
-
-To try it on a live agent first, use `--shadow` (or `mode = "shadow"`): every call is
-forwarded unchanged and recorded. After a week, `oncer shadow-report --probe --mcp-config oncer-mcp.toml`
-tells you how many duplicates you actually had; it runs only the probe tools. Set
-`store_payload = true` for that.
-
-To add it to Claude Desktop, edit `claude_desktop_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "crm": {
-      "command": "uvx",
-      "args": ["--from", "oncer[mcp]", "oncer", "mcp-proxy",
-               "--config", "/absolute/path/to/oncer-mcp.toml"]
-    }
-  }
-}
-```
-
-For Claude Code:
+No code to change? Put the MCP proxy in front of your MCP server:
 
 ```bash
 claude mcp add crm -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
 ```
 
-Clients differ in what they pass to the model. When a result has structured
-content, Claude Code and Claude Desktop give the model only that, not the text
-blocks; for error results, only the text. The OpenAI Agents SDK gives the model
-the text, unless `use_structured_content=True`, then only the structured content.
-So Oncer's sentence goes wherever the model will look:
+The [config reference](https://docs.oncer.dev/mcp-proxy/) shows how to mark write
+tools and their probes.
 
-- Replies that need a person, or say a write didn't happen or is unknown, are
-  error results with no structured content: every client shows their text.
-- If a write tool declares an output schema, clients reject a success without
-  matching structured content. When the original result can't be shown (a repeat,
-  or a write a probe confirmed), the proxy shows the record its probe finds, or the
-  kept result with `store_result = true`, with Oncer's sentence added under an
-  `oncer` key. The found record is never stored.
-- If there's no record to show, or the schema has no room for the `oncer` key
-  (`additionalProperties: false`), the reply is an error result whose text says the
-  write did happen.
+**Try it in shadow mode first:** with `mode="shadow"` (or `--shadow` on the proxy)
+Oncer only records, then `oncer shadow-report` shows what it would have caught.
 
-`examples/mcp_proxy/` has a working config for the demo CRM's MCP server. From a
-checkout of this repository:
+## How it works
 
-```bash
-uv run python -m apps.demo_crm                    # the CRM (http://127.0.0.1:8100)
-uv run --extra mcp oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml
 ```
+record intent ──▶ call the system ──▶ clear answer ──▶ COMMITTED or FAILED
+                        │
+               timeout, lost reply
+                        ▼
+                     UNKNOWN ──▶ wait for search ──▶ probe
+                                                       ├── found ─────▶ COMMITTED
+                                                       ├── not found ─▶ FAILED, retry is safe
+                                                       └── unsure ────▶ UNKNOWN, needs a person
+```
+
+- **Intent first.** Every write is recorded in a ledger (SQLite or Postgres)
+  before the call, so a crash at any point leaves a record to recover.
+- **IDs from business keys.** The action ID comes from keys you declare (an email,
+  an order number), never from model output. A repeat finds the same row and
+  doesn't call the system again.
+- **Check before acting, one worker at a time.** The probe runs before the first
+  call, and a lease stops two workers or agents from running one action at once.
+- **Timeouts are `UNKNOWN`.** Oncer waits for the system's search to catch up,
+  then probes. It retries only after the probe confirms nothing was saved.
+- **Honest results.** The agent gets `COMMITTED`, `FAILED` or `UNKNOWN`, with a
+  message saying what it may tell the user. Never a bare "success".
 
 ## Benchmark
 
-The benchmark runs the same create call two ways against the bundled demo CRM, which
-has no idempotency support: a plain retry loop (up to 3 attempts, retrying timeouts,
-lost connections and 5xx), and the same call wrapped by Oncer with a search probe.
-It counts what actually exists in the CRM, not what each runner believes.
-
-Across 8 scenarios × 100 runs (20% of calls faulted, excluding the misconfigured-wait row): naive retries created 601 duplicates, 1 lost action and 2 wrong reports; Oncer created 0 duplicates, 1 lost action and 0 wrong reports, and flagged 0 outcomes for a human.
+Across 8 scenarios × 100 runs, with 20% of calls faulted, against a demo CRM with
+no idempotency support: **naive retries created 601 duplicates; Oncer created 0.**
 
 | Scenario | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
 |:---|---:|---:|
@@ -357,13 +123,66 @@ Across 8 scenarios × 100 runs (20% of calls faulted, excluding the misconfigure
 | Request lost before save | 0 / 1 | 0 / 1 / 0 |
 | Crash mid-call, then restart | 9 / 0 | 0 / 0 / 0 |
 | Search lags behind saves | 16 / 0 | 0 / 0 / 0 |
-| Misconfigured: search wait shorter than the system's delay | 16 / 0 | 16 / 0 / 0 |
 
-"Lost" means the run ended with no record; Oncer reported every one of its lost runs
-to the agent as `FAILED`. The last row is deliberately misconfigured: Oncer's search
-wait is shorter than the CRM's delay, so a probe can miss a record that exists. The
-full table, the definitions and how to reproduce it are in
+### What happens if Oncer is misconfigured
+
+The same system twice (a lost response, and search that shows new records 2s
+after saving), with only Oncer's search wait changed:
+
+| Setup | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
+|:---|---:|---:|
+| Search wait longer than the system's delay (2.5s) | 16 / 0 | 0 / 0 / 0 |
+| Misconfigured: search wait shorter than the system's delay (0.5s) | 16 / 0 | 16 / 0 / 0 |
+
+A probe can't see a record before the system shows it: set `visibility_delay` to
+at least the system's delay, or run shadow mode first to measure it.
+
+Run it yourself from a checkout with `uv run oncer bench` (about 30 seconds).
+Definitions, the full table and every scenario are in
 [docs/benchmark.md](docs/benchmark.md).
+
+## Honest limits
+
+- **Exactly-once only where a probe can check the real system.** Without a probe,
+  or when it can't tell, Oncer still stops repeats and races by key, but an
+  unclear outcome is `UNKNOWN` and needs a person (`oncer resolve`).
+- **The probe adds latency on uncertain writes:** after a timeout Oncer waits
+  `visibility_delay` (5s by default) before probing. Clear successes and failures
+  aren't slowed, apart from one read before acting.
+- **The benchmark uses the real clock**, so a very busy machine can add timeouts
+  nobody chose; it warns when that happens.
+
+More in [Limits and FAQ](https://docs.oncer.dev/limits-faq/).
+
+## How is this different from...?
+
+- **Idempotency keys:** use them when the API supports them; the system
+  deduplicates for you. Oncer is for when it doesn't.
+- **Durable execution (Temporal, DBOS, Dex):** these make workflows survive
+  crashes and restarts, and leave the side effects inside a step for you to make
+  idempotent. Oncer is that part, and works alongside them.
+- **Pre-execution guardrails (e.g. Salus):** these decide whether an action
+  should happen. Oncer makes sure an approved action happens once.
+- **Dedup libraries and unique constraints:** these work only inside your own
+  database. The duplicate Oncer stops is in someone else's system.
+
+## Docs
+
+[Quickstart](https://docs.oncer.dev/quickstart/) ·
+[Concepts](https://docs.oncer.dev/concepts/) ·
+[Choosing a key](https://docs.oncer.dev/keys/) ·
+[Writing a probe](https://docs.oncer.dev/writing-a-probe/) ·
+[MCP proxy](https://docs.oncer.dev/mcp-proxy/) ·
+[CLI](https://docs.oncer.dev/cli/) ·
+[Shadow mode](https://docs.oncer.dev/shadow-mode/) ·
+[Why check-then-retry isn't enough](https://docs.oncer.dev/check-then-retry/)
+
+## For teams
+
+Oncer is Apache-2.0 and stays that way. We're building tools for teams running
+agents in production: a hosted ledger, a review queue for actions that need a
+person, and an audit trail. None of these are available yet; we're working with a
+few design partners now. Contact: [jay@oncer.dev](mailto:jay@oncer.dev).
 
 ## License
 
