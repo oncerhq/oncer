@@ -2,11 +2,13 @@
 
 import re
 import shlex
+import struct
 from pathlib import Path
 
 from oncer.cli import _parser
 
-TAPE = Path(__file__).resolve().parents[2] / "docs" / "demo.tape"
+DOCS = Path(__file__).resolve().parents[2] / "docs"
+TAPE = DOCS / "demo.tape"
 
 
 def shown_commands() -> list[list[str]]:
@@ -37,12 +39,22 @@ def test_the_tape_has_the_agreed_look() -> None:
     for setting in (
         "Set FontSize 20",
         "Set WindowBar Colorful",
-        "Set BorderRadius 10",
-        "Set Margin 40",
-        'Set MarginFill "#0A0A0A"',
+        "Set BorderRadius 14",
+        "Set Margin 48",
+        "Set Padding 32",
+        "Set LineHeight 1.4",
+        'Set MarginFill "docs/assets/gif-bg.png"',
         "Output docs/demo.gif",
         "Output docs/demo.mp4",
     ):
         assert setting in text.splitlines(), setting
-    assert '"background": "#111111"' in text
+    assert '"background": "#1E2127"' in text
     assert text.count("#6EE7B7") == 2  # green and bright green: the accent only
+
+
+def test_the_background_image_matches_the_frame() -> None:
+    text = TAPE.read_text()
+    width = int(re.search(r"^Set Width (\d+)$", text, re.M).group(1))  # type: ignore[union-attr]
+    height = int(re.search(r"^Set Height (\d+)$", text, re.M).group(1))  # type: ignore[union-attr]
+    header = (DOCS / "assets" / "gif-bg.png").read_bytes()[16:24]
+    assert struct.unpack(">II", header) == (width, height)

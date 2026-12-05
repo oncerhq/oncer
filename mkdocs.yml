@@ -12,6 +12,8 @@ docs_dir: docs
 exclude_docs: |
   BUILD_PLAN.md
   demo.tape
+  gif-background.sh
+  assets/gif-bg.png
   overrides/
   snippets/
 
