@@ -26,7 +26,7 @@ The full spec is in `docs/BUILD_PLAN.md`. Read it before starting any milestone.
 - MCP proxy against the demo CRM: start the CRM, then `uv run --extra mcp oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml` (the demo CRM alone as an MCP server: `uv run --extra mcp python -m apps.demo_crm.mcp_server`). Plain `uv run` drops extras, so keep `--extra mcp`.
 - Demo CRM: `uv run python -m apps.demo_crm` (http://127.0.0.1:8100, login demo/demo)
 - Benchmark (offline): `uv run oncer bench` (= `uv run python -m apps.bench`; `--browser` drives the UI; needs Chromium)
-- Demo GIF: `make demo-gif` (needs VHS, ffmpeg and JetBrains Mono: `brew install vhs ffmpeg && brew install --cask font-jetbrains-mono`; renders docs/demo.gif and docs/demo.mp4 from docs/demo.tape)
+- Demo GIF: `make demo-gif` (needs VHS, ffmpeg and Geist Mono: `brew install vhs ffmpeg && brew install --cask font-geist-mono`; renders docs/demo.gif and docs/demo.mp4 from docs/demo.tape)
 - Docs site: `make docs` (`mkdocs build --strict`), preview with `make docs-serve` (http://127.0.0.1:8000)
 
 Keep this list up to date when adding scripts.
