@@ -15,6 +15,7 @@ from apps.bench.report import (
     compact_table,
     full_table,
     is_wrong_report,
+    misconfiguration_table,
     notes,
     results_json,
     results_markdown,
@@ -200,8 +201,44 @@ def test_compact_table_puts_runners_side_by_side() -> None:
     assert naive_only == "| Response lost after save | 1 / 0 | — |"
 
 
-def test_summary_is_computed_and_leaves_out_the_misconfigured_row() -> None:
-    misconfigured = SCENARIO["visibility_delay_short"]
+def misconfiguration_rows() -> list[Row]:
+    right, short = SCENARIO["visibility_delay_long"], SCENARIO["visibility_delay_short"]
+    return [
+        row(right, "naive", [outcome(records=5)]),
+        row(right, "oncer", [outcome(records=1, ledger_status="COMMITTED")]),
+        row(short, "naive", [outcome(records=5)]),
+        row(short, "oncer", [outcome(records=9, ledger_status="COMMITTED")]),
+    ]
+
+
+def test_the_misconfiguration_pair_is_one_system_with_two_waits() -> None:
+    right, short = SCENARIO["visibility_delay_long"], SCENARIO["visibility_delay_short"]
+    assert right.crm_visibility == short.crm_visibility
+    assert right.oncer_visibility > right.crm_visibility > short.oncer_visibility
+    assert not right.headline and not short.headline
+    assert right.fault_plan == short.fault_plan == "visibility_delay_short"
+    assert [s.name for s in SCENARIOS if s.headline][-1] == "visibility_delay"
+
+
+def test_the_misconfiguration_pair_has_its_own_table() -> None:
+    rows = [*sample_rows(), *misconfiguration_rows()]
+    main = compact_table(rows)
+    assert "Search wait" not in main and "Misconfigured" not in main
+    assert misconfiguration_table(rows).splitlines()[2:] == [
+        "| Search wait longer than the system's delay | 4 / 0 | 0 / 0 / 0 |",
+        "| Misconfigured: search wait shorter than the system's delay | 4 / 0"
+        " | 8 / 0 / 0 |",
+    ]
+    assert misconfiguration_table(sample_rows()) == ""
+    text = results_markdown(rows, "Heading", "uv run x", "Summary.")
+    assert "## What happens if Oncer is misconfigured" in text
+    assert "set `visibility_delay` to at least the system's delay" in text
+    assert "## What happens" not in results_markdown(
+        sample_rows(), "Heading", "uv run x", "Summary."
+    )
+
+
+def test_summary_is_computed_and_leaves_out_the_misconfiguration_pair() -> None:
     rows = [
         *sample_rows(),
         row(SCENARIO["drop_before_save"], "naive", [outcome("success", 0)]),
@@ -210,12 +247,11 @@ def test_summary_is_computed_and_leaves_out_the_misconfigured_row() -> None:
             "oncer",
             [outcome("unknown", 0, ledger_status="UNKNOWN")],
         ),
-        row(misconfigured, "naive", [outcome(records=5)]),
-        row(misconfigured, "oncer", [outcome(records=9, ledger_status="COMMITTED")]),
+        *misconfiguration_rows(),
     ]
     assert summary(rows, 100, 0.2) == (
         "Across 3 scenarios × 100 runs (20% of calls faulted, excluding the "
-        "misconfigured-wait row): naive retries created 2 duplicates, 1 lost action "
+        "misconfiguration check): naive retries created 2 duplicates, 1 lost action "
         "and 1 wrong report; Oncer created 0 duplicates, 1 lost action and 0 wrong "
         "reports, and flagged 1 outcome for a human."
     )

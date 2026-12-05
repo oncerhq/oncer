@@ -33,7 +33,23 @@ class Scenario:
     crm_visibility: float = 0.0
     oncer_visibility: float = 0.0
     misconfigured: bool = False
-    """Oncer deliberately set up wrong; left out of the summary line."""
+    """Oncer deliberately set up wrong."""
+    configuration_check: bool = False
+    """Shown only beside the misconfigured row, as the same system set up right;
+    like it, left out of the summary line and the main table."""
+
+    shares_faults_with: str | None = None
+    """Draw faults from this scenario's plan, so a pair meets the same faults."""
+
+    @property
+    def fault_plan(self) -> str:
+        """The name the fault plan draws this scenario's faults under."""
+        return self.shares_faults_with or self.name
+
+    @property
+    def headline(self) -> bool:
+        """Whether the row counts towards the summary line and the main table."""
+        return not (self.misconfigured or self.configuration_check)
 
     @property
     def timing_fault(self) -> bool:
@@ -41,7 +57,8 @@ class Scenario:
         return self.fault in TIMING_FAULTS
 
 
-# Table order: the no-fault rows first, the misconfigured row last.
+# Table order: the no-fault rows first, then the faults; the misconfiguration pair
+# (the same system with the wait set right, then too short) comes last.
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("repeat_call", "Agent repeats the call after success", "repeat"),
     Scenario("race", f"{RACING_AGENTS} agents race on one action", "race"),
@@ -64,6 +81,18 @@ SCENARIOS: tuple[Scenario, ...] = (
         "drop_response",
         crm_visibility=2.0,
         oncer_visibility=3.0,
+    ),
+    Scenario(
+        "visibility_delay_long",
+        "Search wait longer than the system's delay",
+        "fault",
+        "drop_response",
+        # The misconfigured row's system, with the wait set right: the probe runs a
+        # full timeout after the record turns visible.
+        crm_visibility=4.0,
+        oncer_visibility=5.0,
+        configuration_check=True,
+        shares_faults_with="visibility_delay_short",
     ),
     Scenario(
         "visibility_delay_short",
