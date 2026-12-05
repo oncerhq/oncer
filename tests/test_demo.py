@@ -20,7 +20,7 @@ EXPECTED: dict[Mode, list[str]] = {
     "naive": [
         "Naive retry: on a timeout, call again.",
         "",
-        "  create contact   no response after 0.01s",
+        "  create contact   no reply after 0.01s",
         "  retry            saved as c_2",
         "",
         "  Records for ana@example.com: 2   <- duplicate",
@@ -28,7 +28,7 @@ EXPECTED: dict[Mode, list[str]] = {
     "check-then-retry": [
         "Check, then retry: on a timeout, search first, then call again.",
         "",
-        "  create contact   no response after 0.01s",
+        "  create contact   no reply after 0.01s",
         "  search CRM       0 found (not in search yet)",
         "  retry            saved as c_2",
         "",
@@ -38,7 +38,7 @@ EXPECTED: dict[Mode, list[str]] = {
         "With Oncer: the timeout is UNKNOWN, and a probe settles it.",
         "",
         "  check CRM        0 found",
-        "  create contact   no response after 0.01s -> UNKNOWN, no retry",
+        "  create contact   no reply after 0.01s -> UNKNOWN, no retry",
         "  wait             0.1s, as search lags 0.02s behind saves",
         "  probe CRM        1 found: c_1",
         "  result           COMMITTED (c_1)",
