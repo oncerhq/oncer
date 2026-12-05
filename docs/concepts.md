@@ -68,7 +68,8 @@ A probe answers one question: did this write happen? It searches the real system
 by the action's business keys and returns one of:
 
 - `ProbeResult.found(external_ref)`: exactly one matching record.
-- `ProbeResult.not_found()`: nothing there.
+- `ProbeResult.not_found()`: nothing there. Nothing was saved, so Oncer
+  retries (up to `auto_retry_after_not_found`), then reports `FAILED`.
 - `ProbeResult.ambiguous(evidence)`: can't tell (two matches, say); a person
   decides.
 

@@ -108,7 +108,8 @@ In enforce mode:
   `external_ref` is set.
 - **Timeout, lost connection, transport error, JSON-RPC internal error, or an
   error result matching `uncertain_errors`:** `UNKNOWN`, then the probe. Found:
-  `COMMITTED`. Not found: retried as the core rules allow. Ambiguous, or no
+  `COMMITTED`. Not found: nothing was saved, so it's retried (up to
+  `auto_retry_after_not_found`), then `FAILED`. Ambiguous, or no
   probe: needs a person, and the reply names the `oncer resolve` command.
 - **Running elsewhere:** the in-progress message.
 - **Any other error result:** `FAILED`, passed through as sent. Invalid
@@ -120,17 +121,22 @@ The proxy never tells the model to try again for anything that isn't `FAILED`.
 
 Every reply keeps the upstream's content and structured content, plus one plain
 sentence saying whether the write happened, didn't, or is unknown. It starts
-"Oncer (the write guard between you and <server>):" so the model doesn't take it
+"Oncer (the write guard between you and &lt;server&gt;):", with the upstream
+server's name, so the model doesn't take it
 for the server's words, and the server's own error text is labelled as the
 server's. Anything that isn't `COMMITTED` is an error result.
 `_meta["io.oncer/result"]` carries the status for programs.
 
-Clients differ in what they pass to the model:
+Clients differ in what they pass to the model. Tested with Claude Code and the
+OpenAI Agents SDK:
 
 | Client | Result with structured content | Error result |
 |:---|:---|:---|
-| Claude Code, Claude Desktop | Only the structured content | The text |
+| Claude Code | Only the structured content | The text |
 | OpenAI Agents SDK | The text (only the structured content with `use_structured_content=True`) | The text |
+
+Other clients may differ; the rules below are chosen so that either way the
+model sees Oncer's sentence.
 
 So Oncer puts its sentence where each client will show it:
 

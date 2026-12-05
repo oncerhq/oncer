@@ -7,7 +7,7 @@ system by the business key, and returns:
 | It finds | Return | Oncer then |
 |:---|:---|:---|
 | Exactly one match | `ProbeResult.found(external_ref)` | `COMMITTED`, no new call |
-| Nothing | `ProbeResult.not_found()` | `FAILED`, and a retry is safe |
+| Nothing | `ProbeResult.not_found()` | Nothing was saved: retried (up to `auto_retry_after_not_found`), then `FAILED` |
 | Two or more, or can't tell | `ProbeResult.ambiguous(evidence)` | `UNKNOWN`, a person decides |
 
 A probe that raises is not an answer: Oncer logs a warning, leaves the action
@@ -23,8 +23,9 @@ the duplicate Oncer exists to stop.
 So after an unclear outcome, Oncer waits `visibility_delay` seconds from the start
 of the attempt before trusting `not_found`. The default is 5 seconds. Set it to
 at least the longest delay you see in the real system. If you don't know it, run
-[shadow mode](shadow-mode.md) first and measure, or time it by hand: save a
-record, then search until it appears. The [benchmark](benchmark.md) shows what a
+[shadow mode](shadow-mode.md) first to check whether your wait is long enough
+(its timelines [bound the delay](shadow-mode.md#bounding-the-visibility-delay)),
+or time it by hand: save a record, then search until it appears. The [benchmark](benchmark.md) shows what a
 wait that's too short does.
 
 The wait only applies to unclear outcomes. A call that succeeds or fails clearly

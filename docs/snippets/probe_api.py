@@ -28,7 +28,9 @@ async def find_opportunity(email: str, name: str) -> oncer.ProbeResult:
     keys=lambda email, name: {"email": email.lower(), "name": name.casefold()},
     probe=find_opportunity,
     external_ref=str,
-    visibility_delay=1.0,  # the demo CRM shows new records in search at once
+    # The demo CRM has no search delay unless told to; 1s is a margin. Use at least
+    # your own system's delay here.
+    visibility_delay=1.0,
     classify_error=lambda error: (
         oncer.classify_http_status(error.response.status_code)
         if isinstance(error, httpx.HTTPStatusError)
