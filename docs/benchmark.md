@@ -41,12 +41,12 @@ Seed 1, API driver, Python 3.11.18 on macOS, `uv run python -m apps.bench`.
 ## What happens if Oncer is misconfigured
 
 The same system twice: a lost response after the save, and new records that show
-up in search only after a delay (2 seconds). Only Oncer's search wait
+up in search only after a delay (3 seconds). Only Oncer's search wait
 (`visibility_delay`) changes. Both rows meet the same faults.
 
 | Setup | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
 |:---|---:|---:|
-| Search wait longer than the system's delay (2.5s) | 16 / 0 | 0 / 0 / 0 |
+| Search wait longer than the system's delay (3.5s) | 16 / 0 | 0 / 0 / 0 |
 | Misconfigured: search wait shorter than the system's delay (0.5s) | 16 / 0 | 16 / 0 / 0 |
 
 A probe can't see a record before the system shows it, so set `visibility_delay`
