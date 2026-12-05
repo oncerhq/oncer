@@ -16,7 +16,8 @@ from oncer.core.ids import (
 
 ACTION_ID = re.compile(r"^act_[a-z2-7]{26}$")
 
-# Computed from the BUILD_PLAN §7 formula by a separate script. If these change,
+# Computed by a separate script: "act_" + the first 26 characters of the lowercase
+# base32 SHA-256 of the canonical JSON of {type, keys, bucket}. If these change,
 # every existing ledger would be re-keyed: never update them to make a test pass.
 GOLDEN = [
     (

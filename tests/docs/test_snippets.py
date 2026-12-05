@@ -18,7 +18,17 @@ from oncer.mcp_proxy.config import load_config
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "docs"
 SNIPPETS = DOCS / "snippets"
-PAGES = sorted(p for p in DOCS.glob("*.md") if p.name != "BUILD_PLAN.md")
+# Only the pages in the repository: local, untracked notes aren't documentation.
+PAGES = sorted(
+    REPO / name
+    for name in subprocess.run(
+        ["git", "ls-files", "docs/*.md"],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+)
 FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.MULTILINE | re.DOTALL)
 
 OFFLINE = {

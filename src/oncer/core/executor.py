@@ -1,4 +1,4 @@
-"""Enforce mode: check before acting, act once, and resolve unclear outcomes (§9)."""
+"""Enforce mode: check before acting, act once, and resolve unclear outcomes."""
 
 import logging
 from collections.abc import Awaitable, Callable
