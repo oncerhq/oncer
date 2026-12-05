@@ -122,7 +122,7 @@ async def _create_retrying(crm: DemoCrm, contact: Contact, *, check: bool) -> No
     try:
         await crm.create(contact)
     except TimeoutError as error:
-        _say("create contact", str(error))
+        _say("create contact", _colour(str(error), "33"))
     if check:
         found = crm.search(contact.email)
         shown = f"{len(found)} found" + ("" if found else " (not in search yet)")
@@ -161,7 +161,7 @@ async def _with_oncer(crm: DemoCrm, contact: Contact, ledger: Path) -> None:
             try:
                 return await crm.create(contact)
             except TimeoutError as error:
-                _say("create contact", f"{error} -> UNKNOWN, no retry")
+                _say("create contact", _colour(f"{error} -> UNKNOWN, no retry", "33"))
                 _say(
                     "wait",
                     f"{timing.search_wait:g}s, as search lags"

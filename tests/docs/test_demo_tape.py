@@ -32,17 +32,17 @@ def test_the_tape_shows_the_three_modes_then_the_timeline() -> None:
         _parser().parse_args(command)  # exits on an unknown command or option
 
 
-def test_the_tape_has_the_agreed_look_and_one_place_per_colour() -> None:
+def test_the_tape_has_the_agreed_look() -> None:
     text = TAPE.read_text()
     for setting in (
         "Set FontSize 20",
         "Set WindowBar Colorful",
         "Set BorderRadius 10",
         "Set Margin 40",
-        'Set MarginFill "#0F2A21"',
+        'Set MarginFill "#0A0A0A"',
         "Output docs/demo.gif",
         "Output docs/demo.mp4",
     ):
         assert setting in text.splitlines(), setting
-    assert text.count("#0F2A21") == 1
-    assert text.count("#6EE7B7") == 1
+    assert '"background": "#111111"' in text
+    assert text.count("#6EE7B7") == 2  # green and bright green: the accent only
