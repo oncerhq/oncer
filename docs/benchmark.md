@@ -14,9 +14,12 @@ believes happened.
 
 ## Results
 
-Across 8 scenarios × 100 runs, with 20% of calls faulted, **naive retries created
-601 duplicates; Oncer created 0.** Naive retries also made 2 wrong reports; Oncer
-made none and flagged no outcome for a person.
+**On timeouts, lost replies and crashes, naive retries created 101 duplicates;
+Oncer 0. Counting repeated calls and races too: 601 vs 0.** 8 scenarios × 100 runs, 20% of calls faulted. Naive retries also made 2
+wrong reports; Oncer made none and flagged no outcome for a person.
+
+The CRM is simulated, with injected faults, so the result is reproducible.
+Real-world numbers come from shadow mode on your own system.
 
 | Scenario | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
 |:---|---:|---:|
