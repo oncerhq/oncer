@@ -21,6 +21,8 @@ KeysFunction = Callable[..., Mapping[str, object] | Awaitable[Mapping[str, objec
 ProbeFunction = Callable[..., ProbeResult | Awaitable[ProbeResult]]
 # Any: it receives the wrapped function's return value, whose type the options lack.
 ExternalRefFunction = Callable[[Any], str | None]
+# Any: as above, it receives the wrapped function's return value.
+ResultEvidenceFunction = Callable[[Any], object]
 BucketFunction = Callable[[datetime], str]
 LeaseKeysFunction = Callable[..., Iterable[str] | Awaitable[Iterable[str]]]
 
@@ -44,6 +46,9 @@ class ActionSpec:
     lease_keys: LeaseKeysFunction | None = None
     lease_ttl: float = 30.0
     lease_wait: float = 10.0
+    result_evidence: ResultEvidenceFunction | None = None
+    """Internal (not a `wrap` option): what of a successful value to keep, redacted,
+    as the row's evidence. Used by the MCP proxy's opt-in `store_result`."""
 
     def __post_init__(self) -> None:
         if not self.action_type or not self.connector:
