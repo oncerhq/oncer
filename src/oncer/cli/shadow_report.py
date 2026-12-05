@@ -95,6 +95,8 @@ class ShadowReport(BaseModel):
     guard_probe_errors: int
     invalid_keys: dict[str, int]
     examples: dict[Category, list[str]]
+    example_refs: dict[str, str] = {}
+    """The record each example action produced, where its result named one."""
     probed: bool = False
     checks: dict[Category, CategoryCheck] | None = None
     repeat_calls_now_duplicated: int | None = None
@@ -151,7 +153,19 @@ async def build_report(
     )
     if probe:
         await _probe_flagged(store, report, findings, flagged, apply=apply)
+    report.example_refs = await _refs(store, report.examples)
     return report
+
+
+async def _refs(
+    store: LedgerStore, examples: dict[Category, list[str]]
+) -> dict[str, str]:
+    refs: dict[str, str] = {}
+    for action_id in {a for ids in examples.values() for a in ids}:
+        ref = (await store.get(action_id)).external_ref
+        if ref is not None:
+            refs[action_id] = ref
+    return refs
 
 
 async def _probe_flagged(
@@ -349,7 +363,13 @@ def _examples(report: ShadowReport) -> list[str]:
         "uncertain_writes": "uncertain write",
     }
     rows = [
-        (labels[category], action_id)
+        (
+            labels[category],
+            action_id,
+            f"record {report.example_refs[action_id]}"
+            if action_id in report.example_refs
+            else "",
+        )
         for category in CATEGORIES
         for action_id in report.examples[category]
     ]

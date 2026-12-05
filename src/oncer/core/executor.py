@@ -6,8 +6,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Generic, TypeVar
 
-from pydantic_core import to_jsonable_python
-
 from oncer.core.clock import Clock
 from oncer.core.context import Context
 from oncer.core.errors import LeaseLostError, StatusConflictError
@@ -17,7 +15,6 @@ from oncer.core.ledger import apply_trigger, new_intent, reconcile_payload
 from oncer.core.models import ActionPatch, ActionRow, EventType, Mode, NewEvent
 from oncer.core.payload import Call
 from oncer.core.redact import (
-    RedactedJson,
     RedactedText,
     redact,
     redact_text,
@@ -26,6 +23,7 @@ from oncer.core.redact import (
 from oncer.core.results import AgentMessages, OncerResult, ProbeResult, ResultReason
 from oncer.core.spec import ActionSpec
 from oncer.core.status import Status, Trigger
+from oncer.core.success import jsonable, read_success
 from oncer.store.base import LedgerStore
 
 T = TypeVar("T")
@@ -160,16 +158,12 @@ class Executor(Generic[T]):
         return None
 
     async def _after_success(self, row: ActionRow, value: T) -> OncerResult[T]:
-        external_ref, ref_error = self._external_ref(value)
-        evidence, evidence_error = self._result_evidence(value)
-        data: dict[str, object] = {"attempt": row.attempts}
-        if ref_error is not None:
-            data["external_ref_error"] = ref_error
-        if evidence_error is not None:
-            data["result_evidence_error"] = evidence_error
+        success = read_success(self.spec, value)
+        external_ref = success.external_ref
+        data = {"attempt": row.attempts, **success.event_data()}
         await self._event(row, EventType.ATTEMPT_SUCCEEDED, data)
         patch = ActionPatch(
-            external_ref=external_ref, evidence=evidence, resolved_by="response"
+            external_ref=external_ref, evidence=success.evidence, resolved_by="response"
         )
         try:
             row = await self._apply(
@@ -329,7 +323,7 @@ class Executor(Generic[T]):
         return {
             "kind": probe.kind,
             "external_ref": probe.external_ref,
-            "evidence": self._jsonable(probe.evidence),
+            "evidence": jsonable(probe.evidence),
         }
 
     def _probe_patch(
@@ -349,34 +343,6 @@ class Executor(Generic[T]):
     def _redacted_error(self, error: BaseException) -> RedactedText:
         known = sensitive_values(self.call.payload, self.spec.sensitive_fields)
         return redact_text(f"{type(error).__name__}: {error}", known)
-
-    def _external_ref(self, value: T) -> tuple[str | None, str | None]:
-        if self.spec.external_ref is None:
-            return None, None
-        try:
-            ref = self.spec.external_ref(value)
-        except Exception as error:
-            # The call succeeded; a broken extractor must not hide that.
-            logger.warning("oncer: external_ref raised %s", type(error).__name__)
-            return None, type(error).__name__
-        return (None if ref is None else str(ref)), None
-
-    def _result_evidence(self, value: T) -> tuple[RedactedJson | None, str | None]:
-        if self.spec.result_evidence is None:
-            return None, None
-        try:
-            kept = self._jsonable(self.spec.result_evidence(value))
-        except Exception as error:
-            # The call succeeded; a broken extractor must not hide that.
-            logger.warning("oncer: result_evidence raised %s", type(error).__name__)
-            return None, type(error).__name__
-        return redact(kept, self.spec.sensitive_fields), None
-
-    @staticmethod
-    def _jsonable(value: object) -> object:
-        return to_jsonable_python(
-            value, fallback=lambda item: f"<{type(item).__name__}>"
-        )
 
 
 def _log_probe_error(row: ActionRow, error: BaseException) -> None:

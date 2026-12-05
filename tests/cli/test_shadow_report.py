@@ -208,10 +208,13 @@ async def test_apply_moves_unknowns_like_enforce_mode_and_numbers_stay_put(
         "busy": 0,
     }
     after = await report(cli, store_url, *PROBE)
+    # Applying records the refs the probes found; the counts never move.
+    moving = ("applied", "since", "until", "example_refs")
     for numbers in (applied, again, after):
-        assert {
-            k: v for k, v in numbers.items() if k not in ("applied", "since", "until")
-        } == {k: v for k, v in before.items() if k not in ("applied", "since", "until")}
+        assert {k: v for k, v in numbers.items() if k not in moving} == {
+            k: v for k, v in before.items() if k not in moving
+        }
+    assert ids["once"] in after["example_refs"]  # type: ignore[operator]
 
     async with opened(store_url) as store:
         statuses = {

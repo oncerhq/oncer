@@ -33,6 +33,7 @@ from oncer.core.payload import Call
 from oncer.core.redact import RedactedText, redact, redact_text, sensitive_values
 from oncer.core.spec import ActionSpec
 from oncer.core.status import Status, Trigger
+from oncer.core.success import SuccessRecord, read_success
 from oncer.store.base import LedgerStore
 
 T = TypeVar("T")
@@ -194,10 +195,17 @@ class _Recorder:
         except Exception as error:
             _log("starting the attempt", error, self.action_id)
 
-    async def after_success(self) -> None:
+    async def after_success(self, value: object) -> None:
         if not self.attempted:
             return
-        await self._finish(Trigger.RESPONSE_SUCCEEDED, EventType.ATTEMPT_SUCCEEDED, {})
+        # Only reads `value`: the caller gets it unchanged whatever happens here.
+        success = read_success(self.spec, value)
+        await self._finish(
+            Trigger.RESPONSE_SUCCEEDED,
+            EventType.ATTEMPT_SUCCEEDED,
+            success.event_data(),
+            success=success,
+        )
 
     async def after_error(self, error: BaseException) -> None:
         if not self.attempted:
@@ -225,6 +233,8 @@ class _Recorder:
         event_type: EventType,
         data: Mapping[str, object],
         last_error: RedactedText | None = None,
+        *,
+        success: SuccessRecord | None = None,
     ) -> None:
         # `attempted` is only set once the store and row exist.
         if self.store is None or self.row is None:  # pragma: no cover
@@ -241,6 +251,8 @@ class _Recorder:
                 resolved_by=resolved_by,
                 last_error=last_error,
                 shadow_findings=redact({"findings": self.findings}, ()),
+                external_ref=None if success is None else success.external_ref,
+                evidence=None if success is None else success.evidence,
             )
             row = self.row
             try:
@@ -331,7 +343,7 @@ async def run_shadow(
         except BaseException as error:
             await recorder.after_error(error)
             raise
-        await recorder.after_success()
+        await recorder.after_success(value)
         return value
     finally:
         await recorder.release()
