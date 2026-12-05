@@ -4,9 +4,9 @@ Output docs/demo.gif
 Output docs/demo.mp4
 
 # Brand colours: change them here only. MarginFill is the frame; the theme's green
-# (the accent) colours COMMITTED in the demo's output.
+# (the accent) colours COMMITTED in the demo's output. Each appears once.
 Set MarginFill "#0F2A21"
-Set Theme { "name": "Oncer", "background": "#0B1612", "foreground": "#E6EDEA", "cursor": "#6EE7B7", "selection": "#1F3A30", "black": "#0B1612", "red": "#F87171", "green": "#6EE7B7", "yellow": "#FCD34D", "blue": "#93C5FD", "magenta": "#C4B5FD", "cyan": "#67E8F9", "white": "#E6EDEA", "brightBlack": "#5B6B65", "brightRed": "#FCA5A5", "brightGreen": "#6EE7B7", "brightYellow": "#FDE68A", "brightBlue": "#BFDBFE", "brightMagenta": "#DDD6FE", "brightCyan": "#A5F3FC", "brightWhite": "#FFFFFF" }
+Set Theme { "name": "Oncer", "background": "#0B1612", "foreground": "#E6EDEA", "cursor": "#E6EDEA", "selection": "#1F3A30", "black": "#0B1612", "red": "#F87171", "green": "#6EE7B7", "yellow": "#FCD34D", "blue": "#93C5FD", "magenta": "#C4B5FD", "cyan": "#67E8F9", "white": "#E6EDEA", "brightBlack": "#5B6B65", "brightRed": "#FCA5A5", "brightGreen": "#A7F3D0", "brightYellow": "#FDE68A", "brightBlue": "#BFDBFE", "brightMagenta": "#DDD6FE", "brightCyan": "#A5F3FC", "brightWhite": "#FFFFFF" }
 
 Set Shell "bash"
 Set FontSize 20
