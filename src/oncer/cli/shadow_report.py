@@ -41,11 +41,12 @@ EXAMPLES_PER_CATEGORY = 3
 
 _SKIP_REASONS: dict[SkipReason, str] = {
     "payload_not_stored": "the payload wasn't stored. Fix: set store_payload=True on"
-    " the action (shadow mode only needs it while you evaluate)",
-    "no_probe": "the action has no probe. Fix: add probe= to the action, or check"
-    " these by hand",
-    "not_imported": "no imported module declares the action. Fix: pass the module"
-    " that declares it with --import",
+    " the action, or store_payload = true in the proxy's [[write]] table (shadow"
+    " mode only needs it while you evaluate)",
+    "no_probe": "the action has no probe. Fix: add probe= to the action, or a"
+    " [write.probe] table to the proxy config, or check these by hand",
+    "not_imported": "nothing declares the action. Fix: pass the module that"
+    " declares it with --import, or the proxy config with --mcp-config",
     "declared_twice": "two actions declare the same type. Fix: give each action its"
     " own type",
     "payload_redacted": "the probe found nothing, but the stored payload has"
