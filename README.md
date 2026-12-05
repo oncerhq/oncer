@@ -200,7 +200,7 @@ only.
 ```bash
 oncer list --status UNKNOWN              # what needs attention
 oncer timeline <action_id>               # what happened to one action
-oncer resolve <action_id> --committed --by jay --note "saw it in the CRM"
+oncer resolve <action_id> --committed --by jay --ref c_123 --note "saw it in the CRM"
 oncer recover                            # stuck actions of dead workers -> UNKNOWN
 oncer shadow-report --since 7d           # what shadow mode would have caught
 oncer mcp-proxy --config oncer-mcp.toml  # the MCP proxy (see Use with MCP)

@@ -120,6 +120,7 @@ async def _dispatch(args: argparse.Namespace) -> None:
                 committed=args.committed,
                 by=args.by,
                 note=args.note,
+                external_ref=args.ref,
             )
         elif args.command == "recover":
             await recover_actions(store)
@@ -232,6 +233,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     resolve.add_argument("--by", required=True, help="who checked (kept as evidence)")
     resolve.add_argument("--note", help="what you saw (kept as evidence)")
+    resolve.add_argument(
+        "--ref",
+        metavar="VALUE",
+        help="with --committed: the record it produced (its ID in the system)",
+    )
 
     report = _command(
         commands,

@@ -282,3 +282,40 @@ async def test_run_refuses_shadow_mode(store: SqliteStore) -> None:
     with pytest.raises(oncer.ShadowModeError):
         await guarded(crm, store).run(ANA)
     assert crm.records == []
+
+
+async def test_resolve_can_record_which_record_it_was(store: SqliteStore) -> None:
+    action_id = await unknown_action(store)
+
+    await oncer.resolve(
+        action_id, committed=True, by="jay", store=store, external_ref=" c_9 "
+    )
+
+    row = await store.get(action_id)
+    assert (row.status, row.external_ref) == (Status.COMMITTED, "c_9")
+    event = (await store.events(action_id))[-2]
+    assert event.data == {
+        "by": "jay",
+        "outcome": "committed",
+        "note": None,
+        "external_ref": "c_9",
+    }
+
+
+@pytest.mark.parametrize(
+    ("committed", "ref", "message"),
+    [
+        (False, "c_9", "a failed action produced none"),
+        (True, "  ", "external_ref must name the record"),
+        (True, "c_9\nc_10", "external_ref must name the record"),
+    ],
+)
+async def test_resolve_refuses_a_ref_that_cannot_be_right(
+    store: SqliteStore, committed: bool, ref: str, message: str
+) -> None:
+    action_id = await unknown_action(store)
+    with pytest.raises(ValueError, match=message):
+        await oncer.resolve(
+            action_id, committed=committed, by="jay", store=store, external_ref=ref
+        )
+    assert (await store.get(action_id)).status is Status.UNKNOWN
