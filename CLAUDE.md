@@ -21,11 +21,13 @@ The full spec is in `docs/BUILD_PLAN.md`. Read it before starting any milestone.
 - Test: `uv run pytest` (skips the slow benchmark tests; `uv run pytest --run-slow` runs everything, as CI does)
 - Test with Postgres too: `ONCER_TEST_POSTGRES_URL=postgresql://localhost/oncer_test uv run pytest` (Postgres tests are skipped without it; CI always sets it)
 - Browser tests need Chromium once: `uv run playwright install chromium` (they're skipped without it)
-- First-run demo (core only, ~30s): `uv run python -m oncer.demo` (`--no-pause` skips the pauses)
-- CLI: `uv run oncer --help` (`list`, `timeline`, `resolve`, `recover`, `shadow-report`, `mcp-proxy`)
+- Demo (core only, a few seconds each): `uv run oncer demo` (`--naive`, `--check-then-retry`); then `uv run oncer timeline last --demo`
+- CLI: `uv run oncer --help` (`list`, `timeline`, `resolve`, `recover`, `shadow-report`, `mcp-proxy`, `demo`, `bench`)
 - MCP proxy against the demo CRM: start the CRM, then `uv run --extra mcp oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml` (the demo CRM alone as an MCP server: `uv run --extra mcp python -m apps.demo_crm.mcp_server`). Plain `uv run` drops extras, so keep `--extra mcp`.
 - Demo CRM: `uv run python -m apps.demo_crm` (http://127.0.0.1:8100, login demo/demo)
-- Benchmark (offline): `uv run python -m apps.bench` (`--browser` drives the UI; needs Chromium)
+- Benchmark (offline): `uv run oncer bench` (= `uv run python -m apps.bench`; `--browser` drives the UI; needs Chromium)
+- Demo GIF: `make demo-gif` (needs VHS: `brew install vhs`; renders docs/demo.gif and docs/demo.mp4 from docs/demo.tape)
+- Docs site: `make docs` (`mkdocs build --strict`), preview with `make docs-serve` (http://127.0.0.1:8000)
 
 Keep this list up to date when adding scripts.
 
