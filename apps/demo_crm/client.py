@@ -35,18 +35,31 @@ async def create_opportunity(
     return int(response.json()["id"])
 
 
-async def find_opportunity(http: httpx.AsyncClient, email: str) -> ProbeResult:
-    """Probe by email: no match, exactly one, or more than one (ambiguous)."""
+class Opportunity(BaseModel):
+    """An opportunity as the CRM returns it."""
+
+    id: int
+    name: str
+    email: str
+
+
+async def search_opportunities(
+    http: httpx.AsyncClient, email: str
+) -> list[Opportunity]:
+    """The opportunities with this email that search can see."""
     response = await http.get("/api/opportunities", params={"email": email})
     response.raise_for_status()
-    matches = response.json()
+    return [Opportunity.model_validate(found) for found in response.json()]
+
+
+async def find_opportunity(http: httpx.AsyncClient, email: str) -> ProbeResult:
+    """Probe by email: no match, exactly one, or more than one (ambiguous)."""
+    matches = await search_opportunities(http, email)
     if not matches:
         return ProbeResult.not_found(evidence={"matches": 0})
     if len(matches) > 1:
         return ProbeResult.ambiguous(evidence={"matches": len(matches)})
-    return ProbeResult.found(
-        external_ref=str(matches[0]["id"]), evidence={"matches": 1}
-    )
+    return ProbeResult.found(external_ref=str(matches[0].id), evidence={"matches": 1})
 
 
 def classify_api_error(error: BaseException) -> ErrorClass | None:
