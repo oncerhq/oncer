@@ -1,0 +1,78 @@
+site_name: Oncer
+site_url: https://docs.oncer.dev/
+site_description: Stop AI agents from repeating writes when a call times out.
+repo_url: https://github.com/oncerhq/oncer
+repo_name: oncerhq/oncer
+edit_uri: ""
+copyright: >-
+  Oncer is Apache-2.0 and stays that way.
+  Building tools for teams running agents in production:
+  <a href="mailto:jay@oncer.dev">jay@oncer.dev</a>
+
+docs_dir: docs
+exclude_docs: |
+  BUILD_PLAN.md
+  demo.tape
+  overrides/
+  snippets/
+
+theme:
+  name: material
+  custom_dir: docs/overrides
+  palette:
+    - scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - content.code.copy
+    - navigation.footer
+    - navigation.sections
+    - search.highlight
+    - search.suggest
+
+extra_css:
+  - stylesheets/brand.css
+
+extra:
+  homepage: https://oncer.dev
+  # Cloudflare Web Analytics (no cookies): paste the site token here to turn it on.
+  cloudflare_analytics_token: ""
+  generator: false
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: [docs]
+      check_paths: true
+
+nav:
+  - Home: index.md
+  - Quickstart: quickstart.md
+  - Concepts: concepts.md
+  - Choosing a key: keys.md
+  - Writing a probe: writing-a-probe.md
+  - MCP proxy: mcp-proxy.md
+  - CLI reference: cli.md
+  - Shadow mode: shadow-mode.md
+  - Benchmark: benchmark.md
+  - Why check-then-retry isn't enough: check-then-retry.md
+  - Limits and FAQ: limits-faq.md
+  - Comparison: comparison.md
