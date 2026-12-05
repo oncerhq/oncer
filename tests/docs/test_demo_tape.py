@@ -48,8 +48,9 @@ def test_the_tape_has_the_agreed_look() -> None:
         "Output docs/demo.mp4",
     ):
         assert setting in text.splitlines(), setting
-    assert '"background": "#1E2127"' in text
-    assert text.count("#6EE7B7") == 2  # green and bright green: the accent only
+    assert 'Set FontFamily "Geist Mono"' in text.splitlines()
+    assert '"background": "#171717"' in text
+    assert text.count("#34D399") == 2  # green and bright green: the accent only
 
 
 def test_the_background_image_matches_the_frame() -> None:

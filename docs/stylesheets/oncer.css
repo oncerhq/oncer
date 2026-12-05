@@ -15,19 +15,36 @@
 }
 
 :root {
+  /* oncer.dev's design tokens (dark mode). */
   --oncer-bg: #0a0a0a;
   --oncer-surface: #111111;
-  --oncer-surface-2: #161616;
-  --oncer-border: #222222;
+  --oncer-surface-2: #171717;
+  --oncer-border: #232323;
   --oncer-text: #ededed;
-  --oncer-muted: #9a9a9a;
-  --oncer-faint: #6b6b6b;
-  --oncer-accent: #6ee7b7;
+  --oncer-muted: #a3a3a3;
+  --oncer-faint: #8f8f8f;
+  --oncer-accent: #34d399;
   --oncer-accent-ink: #04150e;
-  --oncer-blue: #93c5fd;
-  --oncer-amber: #fbbf24;
+  --oncer-glow: rgba(52, 211, 153, 0.18);
   --oncer-red: #f87171;
-  --oncer-violet: #c4b5fd;
+  --oncer-amber: #f5b454;
+  --oncer-blue: #8db4ff;
+  --oncer-gray: #b5b5b5;
+  --oncer-code-keyword: #c4a8ff;
+  --oncer-code-string: #f5c77e;
+  --oncer-code-function: #8db4ff;
+  --oncer-code-number: #7cc4f5;
+  --oncer-code-comment: #8f8f8f;
+  --oncer-pill-green-bg: #0b2a1f;
+  --oncer-pill-green-bd: #134d38;
+  --oncer-pill-red-bg: #2a0e0e;
+  --oncer-pill-red-bd: #4f1d1d;
+  --oncer-pill-amber-bg: #2a1d08;
+  --oncer-pill-amber-bd: #4a3410;
+  --oncer-pill-blue-bg: #0f1a33;
+  --oncer-pill-blue-bd: #1d2f57;
+  --oncer-pill-gray-bg: #1c1c1c;
+  --oncer-pill-gray-bd: #2c2c2c;
   --oncer-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --oncer-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -48,28 +65,28 @@
   --md-primary-bg-color: var(--oncer-text);
   --md-primary-bg-color--light: var(--oncer-muted);
   --md-accent-fg-color: var(--oncer-accent);
-  --md-accent-fg-color--transparent: rgba(110, 231, 183, 0.1);
+  --md-accent-fg-color--transparent: var(--oncer-glow);
   --md-accent-bg-color: var(--oncer-accent-ink);
   --md-accent-bg-color--light: var(--oncer-accent-ink);
   --md-typeset-color: var(--oncer-text);
   --md-typeset-a-color: var(--oncer-accent);
-  --md-typeset-mark-color: rgba(110, 231, 183, 0.25);
+  --md-typeset-mark-color: var(--oncer-glow);
   --md-typeset-table-color: var(--oncer-border);
   --md-typeset-table-color--light: var(--oncer-surface);
   --md-code-bg-color: var(--oncer-surface);
   --md-code-fg-color: var(--oncer-text);
-  --md-code-hl-color: rgba(110, 231, 183, 0.15);
-  --md-code-hl-color--light: rgba(110, 231, 183, 0.08);
-  --md-code-hl-keyword-color: var(--oncer-accent);
-  --md-code-hl-string-color: var(--oncer-amber);
-  --md-code-hl-function-color: var(--oncer-blue);
+  --md-code-hl-color: var(--oncer-glow);
+  --md-code-hl-color--light: rgba(52, 211, 153, 0.08);
+  --md-code-hl-keyword-color: var(--oncer-code-keyword);
+  --md-code-hl-string-color: var(--oncer-code-string);
+  --md-code-hl-function-color: var(--oncer-code-function);
   --md-code-hl-name-color: var(--oncer-text);
-  --md-code-hl-number-color: var(--oncer-violet);
-  --md-code-hl-constant-color: var(--oncer-violet);
-  --md-code-hl-special-color: var(--oncer-amber);
+  --md-code-hl-number-color: var(--oncer-code-number);
+  --md-code-hl-constant-color: var(--oncer-code-number);
+  --md-code-hl-special-color: var(--oncer-code-string);
   --md-code-hl-operator-color: var(--oncer-muted);
   --md-code-hl-punctuation-color: var(--oncer-muted);
-  --md-code-hl-comment-color: #7a7a7a;
+  --md-code-hl-comment-color: var(--oncer-code-comment);
   --md-code-hl-generic-color: var(--oncer-muted);
   --md-code-hl-variable-color: var(--oncer-text);
   --md-footer-bg-color: var(--oncer-bg);
@@ -261,7 +278,8 @@ pre {
   color: var(--oncer-accent-ink);
 }
 
-/* Status words as pills, like the oncer.dev demo panel (javascripts/status-pills.js). */
+/* Status words as pills, like the oncer.dev demo panel (javascripts/status-pills.js):
+   IN_FLIGHT blue, TIMEOUT and UNKNOWN amber, COMMITTED green, DUPLICATE and FAILED red. */
 .md-typeset code.oncer-status {
   border-radius: 5px;
   font-size: 0.72em;
@@ -273,32 +291,32 @@ pre {
 
 .md-typeset code.oncer-status--green {
   color: var(--oncer-accent);
-  background-color: #0b2a1f;
-  border-color: #134d38;
+  background-color: var(--oncer-pill-green-bg);
+  border-color: var(--oncer-pill-green-bd);
 }
 
 .md-typeset code.oncer-status--amber {
   color: var(--oncer-amber);
-  background-color: #2a1d08;
-  border-color: #4a3410;
+  background-color: var(--oncer-pill-amber-bg);
+  border-color: var(--oncer-pill-amber-bd);
 }
 
 .md-typeset code.oncer-status--red {
   color: var(--oncer-red);
-  background-color: #2a0e0e;
-  border-color: #4f1d1d;
+  background-color: var(--oncer-pill-red-bg);
+  border-color: var(--oncer-pill-red-bd);
 }
 
 .md-typeset code.oncer-status--blue {
   color: var(--oncer-blue);
-  background-color: #0f1a33;
-  border-color: #1d2f57;
+  background-color: var(--oncer-pill-blue-bg);
+  border-color: var(--oncer-pill-blue-bd);
 }
 
 .md-typeset code.oncer-status--gray {
-  color: #b5b5b5;
-  background-color: #1c1c1c;
-  border-color: #2c2c2c;
+  color: var(--oncer-gray);
+  background-color: var(--oncer-pill-gray-bg);
+  border-color: var(--oncer-pill-gray-bd);
 }
 
 /* Footer */
