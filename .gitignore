@@ -24,3 +24,6 @@ docs/BUILD_PLAN.md
 
 # Benchmark output.
 bench-results/
+
+# Built docs site (mkdocs build)
+site/

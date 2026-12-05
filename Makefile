@@ -7,7 +7,7 @@ demo-gif:
 	@ls -lh docs/demo.gif docs/demo.mp4
 
 docs:
-	uv run --group docs mkdocs build --strict
+	NO_MKDOCS_2_WARNING=1 uv run --group docs mkdocs build --strict
 
 docs-serve:
-	uv run --group docs mkdocs serve
+	NO_MKDOCS_2_WARNING=1 uv run --group docs mkdocs serve

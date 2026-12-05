@@ -1,4 +1,4 @@
-"""The MCP commands in the README and examples run as written."""
+"""The MCP commands in the README, the docs and the examples run as written."""
 
 import json
 import re
@@ -13,6 +13,8 @@ from oncer.mcp_proxy.config import load_config
 
 REPO = Path(__file__).resolve().parents[2]
 EXAMPLES = REPO / "examples" / "mcp_proxy"
+README = REPO / "README.md"
+PROXY_PAGE = REPO / "docs" / "mcp-proxy.md"
 
 
 def shell_lines(markdown: str) -> list[str]:
@@ -24,14 +26,20 @@ def shell_lines(markdown: str) -> list[str]:
 
 
 def documented_commands() -> list[list[str]]:
-    readme = (REPO / "README.md").read_text()
-    section = readme[readme.index("## Use with MCP") :]
-    section = section[: section.index("\n## ", 1)]
-    lines = shell_lines(section) + shell_lines((EXAMPLES / "README.md").read_text())
+    readme = [line for line in shell_lines(README.read_text()) if "mcp" in line]
+    lines = [
+        *readme,
+        *shell_lines(PROXY_PAGE.read_text()),
+        *shell_lines((EXAMPLES / "README.md").read_text()),
+    ]
     commands = [shlex.split(line) for line in lines]
-    desktop = json.loads((EXAMPLES / "claude_desktop_config.json").read_text())
-    for server in desktop["mcpServers"].values():
-        commands.append([server["command"], *server["args"]])
+    desktop_configs = [
+        (EXAMPLES / "claude_desktop_config.json").read_text(),
+        *re.findall(r"```json\n(.*?)```", PROXY_PAGE.read_text(), re.S),
+    ]
+    for text in desktop_configs:
+        for server in json.loads(text)["mcpServers"].values():
+            commands.append([server["command"], *server["args"]])
     upstream = tomllib.loads((EXAMPLES / "oncer-mcp.toml").read_text())["upstream"]
     commands.append([upstream["command"], *upstream["args"]])
     header = (EXAMPLES / "oncer-mcp.toml").read_text().split("\n\n")[0]
@@ -71,7 +79,7 @@ COMMANDS = [without_launcher(argv) for argv in documented_commands()]
 
 
 def test_commands_were_found() -> None:
-    assert sum(needs_mcp(argv) for argv in COMMANDS) >= 6
+    assert sum(needs_mcp(argv) for argv in COMMANDS) >= 8
 
 
 @pytest.mark.parametrize("argv", COMMANDS, ids=" ".join)

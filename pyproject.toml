@@ -36,6 +36,9 @@ dev = [
     "types-jsonschema>=4.26.0.20261006",
     "uvicorn>=0.30",
 ]
+docs = [
+    "mkdocs-material>=9.5",
+]
 
 [project.scripts]
 oncer = "oncer.cli:run"

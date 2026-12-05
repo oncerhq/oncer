@@ -12,53 +12,98 @@ demo CRM, a small "legacy" system with no idempotency support:
 It counts what actually exists in the CRM after each run, not what each runner
 believes happened.
 
+## Results
+
+Across 8 scenarios × 100 runs, with 20% of calls faulted, **naive retries created
+601 duplicates; Oncer created 0.** Naive retries also made 2 wrong reports; Oncer
+made none and flagged no outcome for a person.
+
+| Scenario | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
+|:---|---:|---:|
+| Agent repeats the call after success | 100 / 0 | 0 / 0 / 0 |
+| 5 agents race on one action | 400 / 0 | 0 / 0 / 0 |
+| Response lost after save | 24 / 0 | 0 / 0 / 0 |
+| Error returned after save | 22 / 0 | 0 / 0 / 0 |
+| Save slower than timeout | 30 / 0 | 0 / 0 / 0 |
+| Request lost before save | 0 / 1 | 0 / 1 / 0 |
+| Crash mid-call, then restart | 9 / 0 | 0 / 0 / 0 |
+| Search lags behind saves | 16 / 0 | 0 / 0 / 0 |
+
+"Lost" means the run ended with no record. In the one lost run, all three attempts
+were lost before the CRM saved anything; Oncer reported it to the agent as
+`FAILED`, after its probe confirmed nothing was there.
+
+Seed 1, API driver, Python 3.11.18 on macOS, `uv run python -m apps.bench`.
+
+## What happens if Oncer is misconfigured
+
+The same system twice: a lost response after the save, and new records that show
+up in search only after a delay (2 seconds). Only Oncer's search wait
+(`visibility_delay`) changes. Both rows meet the same faults.
+
+| Setup | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
+|:---|---:|---:|
+| Search wait longer than the system's delay (2.5s) | 16 / 0 | 0 / 0 / 0 |
+| Misconfigured: search wait shorter than the system's delay (0.5s) | 16 / 0 | 16 / 0 / 0 |
+
+A probe can't see a record before the system shows it, so set `visibility_delay`
+to at least the system's delay, or run [shadow mode](shadow-mode.md) first to
+measure it.
+
+With the short wait, every probe misses a record that exists: Oncer retries,
+creating duplicates, and if all three attempts time out it reports `FAILED` for a
+write that happened. These two rows are left out of the headline numbers.
+
 ## Reproduce it
 
-```sh
+```bash
+git clone https://github.com/oncerhq/oncer && cd oncer
 uv sync --all-extras
-uv run python -m apps.bench                # JSON API, about 30s
-uv run python -m apps.bench --browser      # the UI with Playwright (needs Chromium)
-uv run python -m apps.bench --seed 2 --fault-rate 0.5 --runs 200
+uv run oncer bench                       # JSON API, about 30s
+uv run oncer bench --browser             # the UI with Playwright (needs Chromium)
+uv run oncer bench --seed 2 --fault-rate 0.5 --runs 200
 ```
 
-Everything runs locally: the CRM starts on a free localhost port. Each scenario runs
-100 times (20 with `--browser`). In the fault scenarios, each create call, retries
-included, gets the scenario's fault with probability 20% (`--fault-rate`). A seeded
-plan shared by both runners decides which calls, so the same `--seed` gives the same
-table. Output goes to `bench-results/`: `results.md` (the tables below) and
-`results.json` (every run, the settings, versions and git commit).
+`oncer bench` runs `python -m apps.bench` from a checkout; the benchmark and the
+demo CRM aren't part of the installed package.
 
-The client waits 0.5s for the CRM (2s with `--browser`) only on the calls that carry
-an injected timing fault: response lost after save, save slower than timeout, or
-request lost before save. Every other call, in every scenario, waits 5s, so a busy
-machine doesn't add timeouts nobody chose. If such a call times out anyway, the
-output starts with a warning naming the rows, and the numbers shouldn't be
-published.
+Everything runs locally: the CRM starts on a free localhost port. Each scenario
+runs 100 times (20 with `--browser`). In the fault scenarios, each create call,
+retries included, gets the scenario's fault with probability 20%
+(`--fault-rate`). A seeded plan shared by both runners decides which calls, so the
+same `--seed` gives the same table. Output goes to `bench-results/`:
+`results.md` (the tables) and `results.json` (every run, the settings, versions
+and git commit).
+
+The benchmark uses the real clock. The client waits 0.5s for the CRM (2s with
+`--browser`) only on calls that carry an injected timing fault: response lost
+after save, save slower than timeout, or request lost before save. Every other
+call waits 5s, so a busy machine doesn't add timeouts nobody chose. If such a call
+times out anyway, the output starts with a warning naming the rows, and the
+numbers shouldn't be published. The scenarios' delays are set so that no probe
+lands near the moment a record turns visible; a test checks this.
 
 ## Scenarios
 
 - **Agent repeats the call after success:** no faults; the agent calls the tool
   again after it succeeded, as LLM agents often do.
-- **5 agents race on one action:** no faults; five agents make the same call at the
-  same moment.
-- **Response lost after save:** the CRM saves, then never answers; the client times
-  out.
+- **5 agents race on one action:** no faults; five agents make the same call at
+  the same moment. The Oncer agents that lost the race were told "in progress"
+  (`UNKNOWN`), or `COMMITTED` if the winner had already finished; none created a
+  record.
+- **Response lost after save:** the CRM saves, then never answers; the client
+  times out.
 - **Error returned after save:** the CRM saves, then answers 500.
-- **Save slower than timeout:** the CRM saves, but answers after the client's timeout.
+- **Save slower than timeout:** the CRM saves, but answers after the client's
+  timeout.
 - **Request lost before save:** nothing is saved, and the client times out.
 - **Crash mid-call, then restart:** the worker process is killed either before it
   sends the request or after the save, then the job runs again.
-- **Search lags behind saves:** a response lost after save, and new records show up
-  in search only after a delay; Oncer's wait is set longer than that delay.
-- **Misconfigured: search wait shorter than the system's delay:** the same, with
-  Oncer's wait set too short, so a probe can miss a record that exists. It is left
-  out of the summary line and shows that the guarantee depends on configuration.
+- **Search lags behind saves:** a response lost after save, and new records show
+  up in search 1s after saving; Oncer waits 1.5s.
+- **The misconfiguration pair:** described above.
 
-## Results
-
-`uv run python -m apps.bench` (seed 1, API driver, Python 3.9.6):
-
-Across 8 scenarios × 100 runs (20% of calls faulted, excluding the misconfigured-wait row): naive retries created 601 duplicates, 1 lost action and 2 wrong reports; Oncer created 0 duplicates, 1 lost action and 0 wrong reports, and flagged 0 outcomes for a human.
+## Full table
 
 | Scenario | Runner | Faults | Effects | Duplicates | Lost | Wrong reports | Resolved by probe | Left UNKNOWN |
 |:---|:---|---:|---:|---:|---:|---:|---:|---:|
@@ -78,17 +123,19 @@ Across 8 scenarios × 100 runs (20% of calls faulted, excluding the misconfigure
 | Crash mid-call, then restart | Oncer | 17 | 100 | 0 | 0 | 0 | 17 | 0 |
 | Search lags behind saves | Naive retry | 16 | 116 | 16 | 0 | 0 | — | — |
 | Search lags behind saves | Oncer | 14 | 100 | 0 | 0 | 0 | 14 | 0 |
+| Search wait longer than the system's delay | Naive retry | 16 | 116 | 16 | 0 | 0 | — | — |
+| Search wait longer than the system's delay | Oncer | 13 | 100 | 0 | 0 | 0 | 13 | 0 |
 | Misconfigured: search wait shorter than the system's delay | Naive retry | 16 | 116 | 16 | 0 | 0 | — | — |
 | Misconfigured: search wait shorter than the system's delay | Oncer | 16 | 116 | 16 | 0 | 0 | 13 | 0 |
 
-On the misconfigured row, Oncer can report FAILED for a write that happened. Its wait (`visibility_delay`) is 0.5s, but the CRM only shows a new record in search 2s after saving it, so every probe misses records that exist: Oncer retries, creating duplicates, and if all three attempts time out, it reports FAILED. Set `visibility_delay` to at least the longest time the system takes to show a new record in search, as the "Search lags behind saves" row does (1.5s wait, 1s delay); then a probe only says "not found" when nothing was saved. This row was re-timed (the CRM's delay went from 2 to 4 client timeouts) so its probes miss by a clear margin; before, a probe could land on the moment a record turned visible, and the row could differ between runs with the same seed.
+The Oncer rows can show fewer faults than the naive rows: Oncer makes fewer calls
+(it doesn't retry after a probe finds the record), so fewer calls draw a fault.
 
-- 5 agents race on one action: the Oncer agents that lost the race were told "in progress" (UNKNOWN), or COMMITTED if the winner had already finished; none created a record.
-- Request lost before save: Oncer reported its 1 lost run to the agent (1 FAILED after the probe found nothing, 0 UNKNOWN). By default Oncer makes up to 3 attempts, retrying only after its probe confirms nothing was saved; the naive loop makes up to 3.
 - **Faults**: faults injected (or crashes, in the crash row).
 - **Effects**: records created in the CRM; the ideal is one per run.
 - **Duplicates**: records beyond the first, over all runs.
 - **Lost**: runs that ended with no record, whatever the agent was told.
-- **Wrong reports**: runs reported as success with no record, or as failed with one; "unknown" is never counted as wrong.
-- **Resolved by probe**: runs that went UNKNOWN and were settled automatically.
-- **Left UNKNOWN**: runs Oncer could not settle: they are waiting for a human.
+- **Wrong reports**: runs reported as success with no record, or as failed with
+  one; "unknown" is never counted as wrong.
+- **Resolved by probe**: runs that went `UNKNOWN` and were settled automatically.
+- **Left UNKNOWN**: runs Oncer could not settle: they are waiting for a person.

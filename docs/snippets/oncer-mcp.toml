@@ -1,0 +1,22 @@
+store = "oncer.db"             # a file path, or postgresql://...
+mode = "enforce"               # the default; "shadow" only records
+
+[upstream]                     # a command (stdio), or url = "https://..." (+ headers)
+command = "npx"
+args = ["-y", "your-crm-mcp-server"]
+env = { CRM_TOKEN = "${CRM_TOKEN}" }   # ${NAME} comes from your environment
+
+[[write]]
+tool = "create_contact"
+key = ["email"]                # the arguments that identify this write
+normalize = { email = "lower" }
+sensitive_fields = ["phone"]
+external_ref = "id"            # where the new record's ID is in the result
+visibility_delay = 5.0         # at least the time search takes to show a record
+
+[write.probe]                  # how to check whether it happened
+tool = "search_contacts"
+arguments = { query = "email" }  # probe argument = the write's argument
+results = "results"            # the list of records in the probe's result
+match = { email = "email" }    # only records whose email matches count
+external_ref = "id"
