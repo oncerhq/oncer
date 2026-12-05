@@ -17,6 +17,7 @@ from oncer.core.spec import ActionSpec
 
 MARGIN = 0.5  # seconds: closer than this, a busy machine can flip the order
 LEASE_MARGIN = 0.2  # seconds between a crashed worker's lease expiring and restart
+LAG = 0.25  # seconds a busy machine may add to every timed-out step; it adds up
 UNITS = {"api": API_RESPONSE_TIMEOUT, "browser": BROWSER_RESPONSE_TIMEOUT}
 ATTEMPTS = 1 + ActionSpec.auto_retry_after_not_found
 
@@ -37,7 +38,9 @@ def oncer_paths(scenario: Scenario, unit: float) -> Iterator[Path]:
         yield oncer_path(scenario, unit, faulted)
 
 
-def oncer_path(scenario: Scenario, unit: float, faulted: tuple[bool, ...]) -> Path:
+def oncer_path(
+    scenario: Scenario, unit: float, faulted: tuple[bool, ...], lag: float = 0.0
+) -> Path:
     path = Path(faulted)
     delay = scenario.crm_visibility * unit
     now = 0.0
@@ -51,7 +54,7 @@ def oncer_path(scenario: Scenario, unit: float, faulted: tuple[bool, ...]) -> Pa
             path.saves.append(started)
         if fault is None:
             break
-        answered = started + unit if fault in TIMING_FAULTS else started
+        answered = started + unit + lag if fault in TIMING_FAULTS else started
         if fault in TIMING_FAULTS:
             path.timeouts.append(answered)
         # Oncer doesn't trust "not found" until its wait has passed since the attempt.
@@ -94,6 +97,24 @@ def test_no_probe_or_timeout_lands_near_a_record_turning_visible(
     scenario: Scenario, driver: str
 ) -> None:
     assert knife_edges(scenario, UNITS[driver]) == []
+
+
+@pytest.mark.parametrize("driver", UNITS)
+@pytest.mark.parametrize("scenario", FAULT_SCENARIOS, ids=lambda s: s.name)
+def test_late_steps_dont_change_the_outcome(scenario: Scenario, driver: str) -> None:
+    # Each step's lateness adds up over the attempts, so a margin that holds for
+    # one probe can be used up by the third.
+    unit = UNITS[driver]
+    for faulted in itertools.product((False, True), repeat=ATTEMPTS):
+        on_time = oncer_path(scenario, unit, faulted)
+        late = oncer_path(scenario, unit, faulted, lag=LAG)
+        assert seen(scenario, unit, late) == seen(scenario, unit, on_time), faulted
+
+
+def seen(scenario: Scenario, unit: float, path: Path) -> list[bool]:
+    """For each probe, whether a saved record was visible to it."""
+    delay = scenario.crm_visibility * unit
+    return [any(save + delay <= probe for save in path.saves) for probe in path.probes]
 
 
 def test_the_misconfigured_wait_misses_every_record() -> None:
