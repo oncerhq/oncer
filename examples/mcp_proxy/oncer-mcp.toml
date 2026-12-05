@@ -1,0 +1,25 @@
+# The demo CRM's MCP server behind the Oncer proxy.
+# Start the CRM first: uv run python -m apps.demo_crm
+# Then point your MCP client at: oncer mcp-proxy --config examples/mcp_proxy/oncer-mcp.toml
+
+store = "sqlite:///oncer.db"
+mode = "shadow"            # start in shadow; switch to "enforce" when ready
+
+[upstream]
+command = "uv"
+args = ["run", "python", "-m", "apps.demo_crm.mcp_server"]
+env = { DEMO_CRM_URL = "http://127.0.0.1:8100" }
+
+[[write]]
+tool = "create_opportunity"
+key = ["email"]            # the business arguments that identify the write
+sensitive_fields = ["phone"]
+external_ref = "id"        # where the created record's ID is in the result
+store_payload = true       # lets `oncer shadow-report --probe` check it later
+
+[write.probe]
+tool = "search_opportunities"
+arguments = { email = "email" }
+results = "results"
+match = { email = "email" }
+external_ref = "id"

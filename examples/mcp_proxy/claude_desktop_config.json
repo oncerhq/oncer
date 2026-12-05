@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "crm": {
+      "command": "uvx",
+      "args": [
+        "--from", "oncer[mcp]",
+        "oncer", "mcp-proxy",
+        "--config", "/absolute/path/to/oncer-mcp.toml"
+      ]
+    }
+  }
+}

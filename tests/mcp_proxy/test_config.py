@@ -184,3 +184,11 @@ def test_the_core_and_the_cli_never_import_the_mcp_sdk() -> None:
         "assert not loaded, loaded"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_the_example_config_loads() -> None:
+    config = load_config(REPO / "examples" / "mcp_proxy" / "oncer-mcp.toml", {})
+    assert [w.tool for w in config.write] == ["create_opportunity"]
