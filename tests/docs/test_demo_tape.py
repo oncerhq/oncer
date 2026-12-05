@@ -45,4 +45,4 @@ def test_the_tape_has_the_agreed_look_and_one_place_per_colour() -> None:
     ):
         assert setting in text.splitlines(), setting
     assert text.count("#0F2A21") == 1
-    assert text.count("#6EE7B7") == 3  # the theme's cursor, green and bright green
+    assert text.count("#6EE7B7") == 1

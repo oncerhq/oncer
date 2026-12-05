@@ -112,7 +112,9 @@ def _colour(text: str, code: str) -> str:
 def _records_line(crm: DemoCrm, email: str) -> None:
     count = crm.count(email)
     line = f"Records for {email}: {count}"
-    shown = _colour(f"{line}   <- duplicate", "1;31") if count > 1 else line
+    shown = (
+        _colour(f"{line}   <- duplicate", "31") if count > 1 else _colour(line, "32")
+    )
     print(f"\n  {shown}", flush=True)
 
 
@@ -171,7 +173,7 @@ async def _with_oncer(crm: DemoCrm, contact: Contact, ledger: Path) -> None:
     finally:
         await store.close()
     ref = f" ({result.external_ref})" if result.external_ref else ""
-    _say("result", _colour(f"{result.status}{ref}", "1;32"))
+    _say("result", _colour(f"{result.status}{ref}", "32"))
 
 
 async def run_demo(mode: Mode = "oncer", timing: Timing | None = None) -> None:
