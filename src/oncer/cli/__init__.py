@@ -14,7 +14,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 
+from oncer.cli.bench import run_bench
 from oncer.cli.commands import (
+    LAST,
     list_actions,
     print_json,
     recover_actions,
@@ -26,19 +28,27 @@ from oncer.cli.probing import import_modules
 from oncer.cli.shadow_report import build_report, render_report
 from oncer.cli.stores import CliError, open_store
 from oncer.core.status import Status
+from oncer.demo import add_mode_arguments, demo_ledger_path, run_demo
 from oncer.store.base import LedgerStore
 from oncer.store.errors import StoreError
 
-_EPILOG = (
-    "The ledger is read from --store, else ONCER_STORE, else ./oncer.db."
-    " Examples: oncer list --status UNKNOWN; oncer timeline act_...;"
-    " oncer shadow-report --since 7d"
-)
+_EPILOG = """\
+The ledger is read from --store, else ONCER_STORE, else ./oncer.db.
+Examples: oncer list --status UNKNOWN; oncer timeline act_...;
+oncer shadow-report --since 7d
+
+Docs: https://docs.oncer.dev
+Oncer is Apache-2.0. Building for teams running agents in production?
+Contact: jay@oncer.dev"""
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one command; return the exit code (0 ok, 1 error, 2 bad usage)."""
-    args = _parser().parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    if arguments[:1] == ["bench"]:
+        # Everything after `bench` is the benchmark's own, options included.
+        return run_bench(arguments[1:])
+    args = _parser().parse_args(arguments)
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.WARNING, format="%(message)s")
     try:
@@ -89,6 +99,15 @@ async def _dispatch(args: argparse.Namespace) -> None:
     if args.command == "mcp-proxy":
         await _serve_mcp_proxy(args)
         return
+    if args.command == "demo":
+        await run_demo(args.mode)
+        return
+    if args.command == "timeline" and args.demo:
+        if args.store:
+            raise CliError("--demo reads the demo's ledger; leave out --store")
+        if not await asyncio.to_thread(demo_ledger_path().is_file):
+            raise CliError("no demo ledger yet: run oncer demo first")
+        args.store = str(demo_ledger_path())
     if args.command == "shadow-report":
         if args.apply and not args.probe:
             raise CliError("--apply needs --probe: it applies what the probes found")
@@ -199,7 +218,10 @@ def _since(args: argparse.Namespace, now: datetime) -> Since | None:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="oncer", description="Inspect and settle the Oncer ledger.", epilog=_EPILOG
+        prog="oncer",
+        description="Inspect and settle the Oncer ledger.",
+        epilog=_EPILOG,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     _debug(parser, default=False)
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
@@ -212,7 +234,12 @@ def _parser() -> argparse.ArgumentParser:
     _json(listing)
 
     timeline = _command(commands, "timeline", "Show what happened to one action.")
-    timeline.add_argument("action_id")
+    timeline.add_argument(
+        "action_id", help=f"an action ID, or {LAST} for the newest action"
+    )
+    timeline.add_argument(
+        "--demo", action="store_true", help="read the ledger of the last oncer demo"
+    )
     _json(timeline)
 
     resolve = _command(
@@ -285,6 +312,24 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     _command(commands, "recover", "Move actions stuck by a dead worker to UNKNOWN.")
+
+    demo = commands.add_parser(
+        "demo",
+        help="See Oncer stop a duplicate after a timeout (a few seconds, offline).",
+        description="A CRM saves, then times out. Without --naive or"
+        " --check-then-retry, Oncer makes the call.",
+    )
+    add_mode_arguments(demo)
+    _debug(demo, default=argparse.SUPPRESS)
+
+    bench = commands.add_parser(
+        "bench",
+        help="Run the published benchmark (needs a checkout of the repository).",
+        description="Naive retries vs Oncer against the demo CRM; the arguments"
+        " go to python -m apps.bench (try --help after bench).",
+        add_help=False,
+    )
+    _debug(bench, default=argparse.SUPPRESS)
     return parser
 
 

@@ -19,6 +19,7 @@ from oncer.core.timeline import describe_event, format_timeline
 from oncer.store.base import LedgerStore
 
 NEEDS_A_PERSON = "UNKNOWN (needs a person)"
+LAST = "last"
 
 
 def print_json(value: object) -> None:
@@ -76,8 +77,9 @@ async def list_actions(
 
 
 async def show_timeline(store: LedgerStore, action_id: str, *, as_json: bool) -> None:
-    """Print one action's state and its events as sentences."""
-    row = await _get(store, action_id)
+    """Print one action's state and its events as sentences; `last`: the newest."""
+    row = await _newest(store) if action_id == LAST else await _get(store, action_id)
+    action_id = row.action_id
     events = await store.events(action_id)
     if as_json:
         print_json(
@@ -173,6 +175,13 @@ async def _get(store: LedgerStore, action_id: str) -> ActionRow:
         return await store.get(action_id)
     except ActionNotFoundError:
         raise CliError(f"no action {action_id} in this ledger") from None
+
+
+async def _newest(store: LedgerStore) -> ActionRow:
+    rows = await store.list(ListFilter(limit=1))
+    if not rows:
+        raise CliError("this ledger has no actions yet")
+    return rows[0]
 
 
 async def _needs_a_person(store: LedgerStore, row: ActionRow) -> bool:
