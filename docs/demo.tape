@@ -13,7 +13,7 @@ Set FontFamily "Geist Mono"
 Set FontSize 20
 Set LineHeight 1.4
 Set Width 1200
-Set Height 980
+Set Height 870
 Set Padding 32
 Set Margin 48
 Set WindowBar Colorful

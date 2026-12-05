@@ -88,9 +88,9 @@ class DemoCrm:
             if record.email == email and record.saved_at <= visible_from
         ]
 
-    def count(self, email: str) -> int:
+    def ids(self, email: str) -> list[str]:
         """Every record for this email, whether search shows it yet or not."""
-        return sum(record.email == email for record in self.records)
+        return [record.id for record in self.records if record.email == email]
 
 
 def demo_ledger_path() -> Path:
@@ -110,11 +110,12 @@ def _colour(text: str, code: str) -> str:
 
 
 def _records_line(crm: DemoCrm, email: str) -> None:
-    count = crm.count(email)
-    line = f"Records for {email}: {count}"
-    shown = (
-        _colour(f"{line}   <- duplicate", "31") if count > 1 else _colour(line, "32")
-    )
+    ids = crm.ids(email)
+    line = f"Records for {email}: {len(ids)}"
+    if len(ids) > 1:
+        shown = _colour(f"{line} ({', '.join(ids)}) <- duplicate", "31")
+    else:
+        shown = _colour(line, "32")
     print(f"\n  {shown}", flush=True)
 
 

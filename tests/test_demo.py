@@ -23,7 +23,7 @@ EXPECTED: dict[Mode, list[str]] = {
         "  create contact   no reply after 0.01s",
         "  retry            saved as c_2",
         "",
-        "  Records for ana@example.com: 2   <- duplicate",
+        "  Records for ana@example.com: 2 (c_1, c_2) <- duplicate",
     ],
     "check-then-retry": [
         "Check, then retry: on a timeout, search first, then call again.",
@@ -32,7 +32,7 @@ EXPECTED: dict[Mode, list[str]] = {
         "  search CRM       0 found (not in search yet)",
         "  retry            saved as c_2",
         "",
-        "  Records for ana@example.com: 2   <- duplicate",
+        "  Records for ana@example.com: 2 (c_1, c_2) <- duplicate",
     ],
     "oncer": [
         "With Oncer: the timeout is UNKNOWN, and a probe settles it.",
@@ -101,7 +101,7 @@ def test_the_crm_search_lags_behind_saves() -> None:
     crm.creates = 1  # past the first, timed-out call
     contact = Contact(name="Ana", email="ana@example.com")
     assert asyncio.run(crm.create(contact)) == "c_1"
-    assert crm.search(contact.email) == [] and crm.count(contact.email) == 1
+    assert crm.search(contact.email) == [] and crm.ids(contact.email) == ["c_1"]
     clock[0] += 1.0
     assert crm.search(contact.email) == ["c_1"]
     assert crm.search("other@example.com") == []
@@ -119,6 +119,10 @@ async def test_timeline_last_demo_shows_the_oncer_run(cli: CliRunner) -> None:
     assert "Status:       COMMITTED" in shown.out
     assert "Status IN_FLIGHT -> UNKNOWN" in shown.out
     assert "Probe: found the record (ref c_1)" in shown.out
+    for detail in ("Keys:", "Created:", "Updated:"):  # brief: it fits the GIF
+        assert detail not in shown.out
+    full = await cli("timeline", "last", "--store", str(demo.demo_ledger_path()))
+    assert "Keys:" in full.out and "Created:" in full.out
     both = await cli("timeline", "last", "--demo", "--store", "x.db")
     assert both.code == 1 and "leave out --store" in both.err
 
@@ -126,7 +130,10 @@ async def test_timeline_last_demo_shows_the_oncer_run(cli: CliRunner) -> None:
 async def test_oncer_demo_runs_from_the_cli(cli: CliRunner) -> None:
     ran = await cli("demo", "--naive")
     assert ran.code == 0
-    assert ran.out.splitlines()[-1] == "  Records for ana@example.com: 2   <- duplicate"
+    assert (
+        ran.out.splitlines()[-1]
+        == "  Records for ana@example.com: 2 (c_1, c_2) <- duplicate"
+    )
     with pytest.raises(SystemExit) as clash:
         await cli("demo", "--naive", "--check-then-retry")
     assert clash.value.code == 2

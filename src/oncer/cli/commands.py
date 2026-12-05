@@ -76,7 +76,9 @@ async def list_actions(
         print(f"(showing the newest {limit}; use --limit to see more)")
 
 
-async def show_timeline(store: LedgerStore, action_id: str, *, as_json: bool) -> None:
+async def show_timeline(
+    store: LedgerStore, action_id: str, *, as_json: bool, brief: bool = False
+) -> None:
     """Print one action's state and its events as sentences; `last`: the newest."""
     row = await _newest(store) if action_id == LAST else await _get(store, action_id)
     action_id = row.action_id
@@ -102,9 +104,10 @@ async def show_timeline(store: LedgerStore, action_id: str, *, as_json: bool) ->
     print(f"  Attempts:     {row.attempts}")
     print(f"  External ref: {row.external_ref or '-'}")
     print(f"  Resolved by:  {row.resolved_by or '-'}")
-    print(f"  Keys:         {json.dumps(row.business_keys, sort_keys=True)}")
-    print(f"  Created:      {format_time(row.created_at)}")
-    print(f"  Updated:      {format_time(row.updated_at)}")
+    if not brief:
+        print(f"  Keys:         {json.dumps(row.business_keys, sort_keys=True)}")
+        print(f"  Created:      {format_time(row.created_at)}")
+        print(f"  Updated:      {format_time(row.updated_at)}")
     print()
     for line in format_timeline(events):
         print(f"  {line}")
