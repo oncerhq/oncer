@@ -86,7 +86,7 @@ class FaultSchedule:
         self._calls += 1
         fault = self._scenario.fault
         if fault is None or not self._bench.plan.fires(
-            self._scenario.name, self._run, self._calls
+            self._scenario.fault_plan, self._run, self._calls
         ):
             return {}
         self.injected.append(f"{fault} on call {self._calls}")
@@ -382,9 +382,9 @@ def _race_overlap(driver: Driver) -> dict[str, str]:
 
 
 def _crash_plan(bench: Bench, scenario: Scenario, run: int) -> str | None:
-    if not bench.plan.fires(scenario.name, run, 1):
+    if not bench.plan.fires(scenario.fault_plan, run, 1):
         return None
-    return bench.plan.crash_point(scenario.name, run)
+    return bench.plan.crash_point(scenario.fault_plan, run)
 
 
 async def crash_once(

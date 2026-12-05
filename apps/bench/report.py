@@ -176,8 +176,9 @@ def _plural(count: int, word: str) -> str:
 
 
 def summary(rows: Sequence[Row], runs: int, fault_rate: float) -> str:
-    """One line of totals, computed from the rows; the misconfigured row is left out."""
-    kept = [row for row in rows if not row.scenario.misconfigured]
+    """One line of totals, computed from the rows; the misconfiguration pair is left
+    out."""
+    kept = [row for row in rows if row.scenario.headline]
     scenarios = len({row.scenario.name for row in kept})
 
     def total(runner: Runner, metric: str) -> int:
@@ -188,7 +189,7 @@ def summary(rows: Sequence[Row], runs: int, fault_rate: float) -> str:
     excluded = len(kept) < len(rows)
     scope = f"{_plural(scenarios, 'scenario')} × {_plural(runs, 'run')}"
     scope += f" ({fault_rate:.0%} of calls faulted"
-    scope += ", excluding the misconfigured-wait row)" if excluded else ")"
+    scope += ", excluding the misconfiguration check)" if excluded else ")"
     return (
         f"Across {scope}: naive retries created "
         f"{_plural(total('naive', 'duplicates'), 'duplicate')}, "
@@ -201,10 +202,29 @@ def summary(rows: Sequence[Row], runs: int, fault_rate: float) -> str:
     )
 
 
+MISCONFIGURATION_HEADING = "What happens if Oncer is misconfigured"
+MISCONFIGURATION_TEXT = (
+    "The same system twice: a lost response after the save, and new records that"
+    " show up in search only after a delay. A probe can't see a record before the"
+    " system shows it, so set `visibility_delay` to at least the system's delay, or"
+    " run shadow mode first to measure it."
+)
+
+
 def compact_table(rows: Sequence[Row]) -> str:
-    """The README table: one line per scenario, naive and Oncer side by side."""
+    """The README table: the headline scenarios, naive and Oncer side by side."""
+    return _side_by_side([row for row in rows if row.scenario.headline], "Scenario")
+
+
+def misconfiguration_table(rows: Sequence[Row]) -> str:
+    """The same system with Oncer's wait set right, then too short."""
+    pair = [row for row in rows if not row.scenario.headline]
+    return _side_by_side(pair, "Setup") if pair else ""
+
+
+def _side_by_side(rows: Sequence[Row], first_column: str) -> str:
     lines = [
-        "| Scenario | Naive: duplicates / lost "
+        f"| {first_column} | Naive: duplicates / lost "
         "| Oncer: duplicates / lost / flagged for a human |",
         "|:---|---:|---:|",
     ]
@@ -278,11 +298,19 @@ def results_markdown(
             "## Summary table (for the README)",
             "",
             compact_table(rows),
+            *_misconfiguration_section(rows),
             "## Full table (for docs/benchmark.md)",
             "",
             full_table(rows),
         ]
     )
+
+
+def _misconfiguration_section(rows: Sequence[Row]) -> list[str]:
+    table = misconfiguration_table(rows)
+    if not table:
+        return []
+    return [f"## {MISCONFIGURATION_HEADING}", "", MISCONFIGURATION_TEXT, "", table]
 
 
 # Any: JSON values are heterogeneous by nature; this dict is only ever serialised.
