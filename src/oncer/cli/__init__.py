@@ -130,7 +130,9 @@ async def _dispatch(args: argparse.Namespace) -> None:
                 as_json=args.json,
             )
         elif args.command == "timeline":
-            await show_timeline(store, args.action_id, as_json=args.json)
+            await show_timeline(
+                store, args.action_id, as_json=args.json, brief=args.demo
+            )
         elif args.command == "resolve":
             await resolve_action(
                 store,
