@@ -203,10 +203,11 @@ oncer timeline <action_id>               # what happened to one action
 oncer resolve <action_id> --committed --by jay --note "saw it in the CRM"
 oncer recover                            # stuck actions of dead workers -> UNKNOWN
 oncer shadow-report --since 7d           # what shadow mode would have caught
+oncer mcp-proxy --config oncer-mcp.toml  # the MCP proxy (see Use with MCP)
 ```
 
 Every command reads the ledger from `--store`, else `ONCER_STORE`, else
-`./oncer.db`, and never creates one. `--json` prints machine-readable output for
+`./oncer.db`, and never creates one (except `mcp-proxy`, which writes to it). `--json` prints machine-readable output for
 `list`, `timeline` and `shadow-report`.
 
 `shadow-report` counts the repeat calls, races and uncertain writes Oncer would
@@ -219,6 +220,94 @@ exactly as enforce mode would. One exception: a probe that ran on a payload with
 redacted (sensitive) values is never trusted to move an action; that action is
 flagged for a person instead. Empty sensitive values are stored as they are, so
 only real values are redacted.
+
+## Use with MCP
+
+`oncer mcp-proxy` puts Oncer in front of any MCP server, with no change to your
+agent's code. It sits between the MCP client (Claude Desktop, Claude Code, the
+OpenAI Agents SDK, any MCP client) and one upstream server. Everything passes
+through untouched, except the tools you mark as writes, which go through the
+ledger.
+
+```bash
+pip install 'oncer[mcp]'
+oncer mcp-proxy --config oncer-mcp.toml            # add --shadow to only record
+```
+
+```toml
+store = "sqlite:///oncer.db"
+
+[upstream]                     # a command (stdio), or url = "https://..." (+ headers)
+command = "npx"
+args = ["-y", "your-crm-mcp-server"]
+env = { CRM_TOKEN = "${CRM_TOKEN}" }   # ${NAME} comes from your environment
+
+[[write]]
+tool = "create_contact"
+key = ["email"]                # the arguments that identify this write
+sensitive_fields = ["phone"]
+external_ref = "id"            # where the new record's ID is in the result
+
+[write.probe]                  # how to check whether it happened
+tool = "search_contacts"
+arguments = { query = "email" }  # probe argument = the write's argument
+results = "results"            # the list of records in the probe's result
+match = { email = "email" }    # only records whose email matches count
+external_ref = "id"
+```
+
+The action ID comes from the `key` arguments only, never from the MCP request ID
+or the model's tool call ID, which change on every retry. So a model that calls
+`create_contact` again with the same email, in a later turn, doesn't create a
+second contact: it's told the write was already done, with the action ID and when.
+
+When the outcome is unclear (a timeout, a lost connection, or an error result that
+says "timed out"), the proxy runs the probe: one matching record means it happened,
+none means it's safe to try once more, several mean a person must look. Without a
+probe, a person decides (`oncer resolve`); the proxy never tells the model to try
+again. Every reply ends with one plain sentence saying whether the write happened,
+didn't, or is unknown, and `_meta["io.oncer/result"]` has the status.
+
+Other `[[write]]` settings: `type` (default `mcp.<tool>`), `timeout` (60s),
+`visibility_delay`, `lease_ttl`, `lease_wait`, `auto_retry_after_not_found`,
+`uncertain_errors` (error text, matched as whole words, that means "unknown"),
+`store_payload`, `store_result` (keep the redacted result so a repeat can return
+it; by default only the reference is kept), and `inject_key`
+(`{ argument = "idempotency_key", meta = true }`) for servers that accept
+idempotency keys.
+
+Start with `--shadow` (or `mode = "shadow"`): every call is forwarded unchanged and
+recorded. After a week, `oncer shadow-report --probe --mcp-config oncer-mcp.toml`
+tells you how many duplicates you actually had; it runs only the probe tools. Set
+`store_payload = true` for that.
+
+To add it to Claude Desktop, edit `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "crm": {
+      "command": "uvx",
+      "args": ["--from", "oncer[mcp]", "oncer", "mcp-proxy",
+               "--config", "/absolute/path/to/oncer-mcp.toml"]
+    }
+  }
+}
+```
+
+For Claude Code:
+
+```bash
+claude mcp add crm -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
+```
+
+If a write tool declares an output schema, MCP clients reject a successful reply
+without matching structured content. So when a repeat or a probe can't show the
+original result, the reply is marked as an error and says the write did happen.
+Set `store_result = true` to return the kept (redacted) result instead.
+
+`examples/mcp_proxy/` has a working config for the demo CRM's MCP server
+(`python -m apps.demo_crm.mcp_server`).
 
 ## Benchmark
 
