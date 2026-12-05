@@ -10,7 +10,7 @@ import pytest
 import uvicorn
 from mcp import Client
 from mcp_fake_upstream import FakeState, build_server
-from mcp_proxy_support import CREATE, ledger, oncer_line, status, texts
+from mcp_proxy_support import ledger, oncer_line, status, texts
 from mcp_types import CallToolResult
 
 from oncer.core.models import Mode
@@ -59,7 +59,8 @@ async def test_writes_are_guarded_and_headers_reach_the_upstream(
             f'[upstream]\nurl = "{url}"\n'
             'headers = { X-Team = "sales-${TEAM}" }\n'
             '[[write]]\ntool = "create_record"\nkey = ["email"]\n'
-            f'external_ref = "id"\ntimeout = {CREATE["timeout"]}\n'
+            # Generous: this test is about HTTP, not timeouts; CI can be slow.
+            'external_ref = "id"\ntimeout = 10\n'
         )
         config = load_config(path, {"TEAM": "eu"})
         async with (
