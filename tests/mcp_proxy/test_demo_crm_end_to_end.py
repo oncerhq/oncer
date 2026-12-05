@@ -27,6 +27,8 @@ match = { email = "email", name = "name" }
 external_ref = "id"
 """
 
+DEMO_GUARD = "Oncer (the write guard between you and demo-crm):"
+
 
 def write_config(tmp_path: Path, crm: str, store_url: str, *, probe: bool) -> Path:
     path = tmp_path / "oncer-mcp.toml"
@@ -83,9 +85,9 @@ async def test_with_a_probe_the_model_is_told_the_write_happened(
     assert result.structured_content == record
     assert texts(result) == [
         json.dumps(record, indent=2),
-        "Oncer: this write happened: a check of the system found it, so it was not"
-        f" sent again (action {action}, record 1). The result shown is the record"
-        " that check found, not the reply to the original call. The action"
+        f"{DEMO_GUARD} this write happened: a check of the system found it, so it"
+        f" was not sent again (action {action}, record 1). The result shown is the"
+        " record that check found, not the reply to the original call. The action"
         " completed. You may confirm it to the user.",
     ]
     async with opened(store_url) as ledger:
@@ -104,8 +106,9 @@ async def test_without_a_probe_the_model_is_told_a_person_must_check(
     assert result.is_error is True
     assert result.structured_content is None
     assert texts(result) == [
-        "Error executing tool create_opportunity: request timed out",
-        f"Oncer: it is not known whether this write happened (action {action})."
+        "Reply from demo-crm (not from Oncer): Error executing tool"
+        " create_opportunity: request timed out",
+        f"{DEMO_GUARD} it is not known whether this write happened (action {action})."
         " Do not call this tool again. The result could not be confirmed"
         " automatically and needs a person to check it. Tell the user it is"
         " unconfirmed. A person can check the system and settle it with: oncer"

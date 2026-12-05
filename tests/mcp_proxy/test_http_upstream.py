@@ -10,7 +10,7 @@ import pytest
 import uvicorn
 from mcp import Client
 from mcp_fake_upstream import FakeState, build_server
-from mcp_proxy_support import ledger, oncer_line, status, texts
+from mcp_proxy_support import GUARD, ledger, oncer_line, status, texts
 from mcp_types import CallToolResult
 
 from oncer.core.models import Mode
@@ -73,6 +73,6 @@ async def test_writes_are_guarded_and_headers_reach_the_upstream(
             header = await client.call_tool("echo_header", {"name": "X-Team"})
     assert isinstance(first, CallToolResult) and isinstance(again, CallToolResult)
     assert status(first)["status"] == "COMMITTED"
-    assert oncer_line(again).startswith("Oncer: this write was already done earlier")
+    assert oncer_line(again).startswith(f"{GUARD} this write was already done earlier")
     assert len(state.records()) == 1
     assert texts(header) == ["sales-eu"]

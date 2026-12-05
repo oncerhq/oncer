@@ -269,7 +269,9 @@ says "timed out"), the proxy runs the probe: one matching record means it happen
 none means it's safe to try once more, several mean a person must look. Without a
 probe, a person decides (`oncer resolve`); the proxy never tells the model to try
 again. Every reply ends with one plain sentence saying whether the write happened,
-didn't, or is unknown, and `_meta["io.oncer/result"]` has the status.
+didn't, or is unknown. It starts "Oncer (the write guard between you and <server>):"
+so the model doesn't take it for the server's words, and the server's own error
+text is labelled as the server's. `_meta["io.oncer/result"]` has the status.
 
 Other `[[write]]` settings: `type` (default `mcp.<tool>`), `timeout` (60s),
 `visibility_delay`, `lease_ttl`, `lease_wait`, `auto_retry_after_not_found`,
