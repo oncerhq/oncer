@@ -12,10 +12,10 @@ oncer timeline last --demo      # what Oncer did, step by step
 
 Each run creates one contact in an in-memory CRM that saves the record, then
 never answers. Like many real systems, its search shows a new record only after a
-delay (1 second). The first two runs end with two records; the Oncer run ends with
-one, reported as `COMMITTED`. Nothing leaves your machine.
+delay (1 second). The first two runs end with two records; the Oncer run finds
+out it happened and ends with one, reported as `COMMITTED`. Nothing leaves your machine.
 
-## Guard your own function
+## Wrap your own function
 
 Declare which arguments identify the write (`keys`), and how to look for it in
 the real system (`probe`). This uses the demo's CRM, so it runs as it is:
@@ -29,8 +29,8 @@ COMMITTED c_1
 The action completed. You may confirm it to the user.
 ```
 
-The first call saved the contact and then timed out. Oncer didn't retry: it marked
-the action `UNKNOWN`, waited `visibility_delay` for search to catch up, ran the
+The first call saved the contact and then timed out. Oncer couldn't tell yet, so
+it didn't retry: it marked the action `UNKNOWN`, waited `visibility_delay` for search to catch up, ran the
 probe, found `c_1` and reported `COMMITTED`. Run the script again and the CRM
 isn't called at all: the ledger already says this contact was created.
 

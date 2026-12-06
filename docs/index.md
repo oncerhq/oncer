@@ -1,22 +1,26 @@
 # Oncer
 
-**Oncer stops AI agents from repeating writes when a call times out, for systems
-without idempotency keys: portals, ERPs, EHRs, CRMs and web forms.**
+**Agents guess. Oncer checks.**
 
-A timeout is an unknown, not a failure. The write may have happened. An agent that
-retries anyway creates a duplicate; an agent that reports "done" anyway may be
-reporting something that never landed. Oncer records each write before it runs,
-treats an unclear outcome as `UNKNOWN`, and checks the real system with a probe
-before anything is tried again.
+A timeout doesn't mean it failed. Your agent can't tell, so it charges
+twice, books twice, or says "done" when nothing happened. Oncer finds
+out what really happened before anything is retried.
 
-![oncer demo: a timed-out create, three ways](demo.gif)
+Recorded before it runs · Checked against the real system · Unclear
+cases go to a person
+
+Works with any API or MCP server, and with browser agents.
+
+![oncer demo: the same timed-out create, three ways](demo.gif)
 
 ```bash
 pip install oncer
 oncer demo
 ```
 
-- [Quickstart](quickstart.md): install, guard one function, see its timeline.
+- [Quickstart](quickstart.md): install, wrap one function, see its timeline.
+- [Why checking first isn't enough](check-then-retry.md): search lags behind
+  saves, so "not found" doesn't mean it didn't happen.
 - [Concepts](concepts.md): statuses, action keys, probes, leases and fencing.
 - [MCP proxy](mcp-proxy.md): put Oncer in front of any MCP server, no code.
 - [Shadow mode](shadow-mode.md): see what Oncer would catch before it changes

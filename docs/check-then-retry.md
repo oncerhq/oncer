@@ -1,4 +1,4 @@
-# Why check-then-retry isn't enough
+# Why checking first isn't enough
 
 The usual fix for duplicate writes after a timeout is to search before retrying:
 "if the record is there, don't create it again". It's the right idea, and it's
@@ -6,9 +6,10 @@ what a probe does. Done by hand, it fails in four ways.
 
 **1. Search lags behind saves.** Many systems show a new record in search only
 after a delay: an index refresh, a read replica, a cache, a nightly sync. A search
-right after a timeout finds nothing, the retry creates a second record, and both
-show up a moment later. `oncer demo --check-then-retry` shows exactly this. Oncer
-waits `visibility_delay` from the attempt before it trusts "not found".
+right after a timeout says "not found" for a write that happened, the retry
+creates a second record, and both show up a moment later.
+`oncer demo --check-then-retry` shows exactly this. Oncer waits
+`visibility_delay` from the attempt before it trusts "not found".
 
 **2. Two agents check at the same time.** Both search, both find nothing, both
 create. Checking doesn't stop a race; a lease does. Oncer holds one per action, so

@@ -2,16 +2,17 @@
 
 ## Limits
 
-- **Exactly-once effect only where a probe can check the real system.** Without
-  a probe, or when the probe can't tell (two matching records, a search that
+- **No duplicates only where a probe can check the real system.** Without a
+  probe, or when the probe can't tell (two matching records, a search that
   errors), Oncer still stops repeats and races by key, but an unclear outcome
-  becomes `UNKNOWN` and needs a person. Send-and-forget systems with no way to
-  read back (some email and SMS gateways, fire-and-forget webhooks) get
-  at-most-once plus `UNKNOWN`, not exactly-once.
+  stays "can't tell yet" (`UNKNOWN`) and needs a person. Send-and-forget systems
+  with no way to read back (some email and SMS gateways, fire-and-forget
+  webhooks) are never sent twice, but an unclear send stays "can't tell yet"
+  until a person settles it.
 - **The probe adds latency on uncertain writes.** After a timeout, Oncer waits
   `visibility_delay` (5s by default) before probing. Every call with a probe also
-  makes one read before acting. Calls that succeed or fail clearly aren't slowed
-  otherwise.
+  makes one read before acting. Writes that clearly happened or clearly didn't
+  aren't slowed otherwise.
 - **The guarantee depends on configuration.** A `visibility_delay` shorter than
   the system's search delay lets a probe miss a record that exists. The
   [benchmark](benchmark.md) shows what that does.
@@ -44,12 +45,12 @@ need to: pass the key and let the system deduplicate. If you still want Oncer's
 ledger and probes, `ctx.action_id` is a stable key you can pass along (the MCP
 proxy's `inject_key` does this).
 
-**Does it work with LangGraph, the OpenAI Agents SDK, Pydantic AI...?** Yes: guard
+**Does it work with LangGraph, the OpenAI Agents SDK, Pydantic AI...?** Yes: wrap
 the function your tool calls, or put the MCP proxy in front of the tool's server.
 Oncer doesn't care what called it.
 
 **Can I change what the agent is told?** Yes:
 `oncer.configure(agent_messages=oncer.AgentMessages(committed=...))`.
 
-**What about undoing a write?** Oncer makes sure a write
-happens once; it doesn't roll one back.
+**What about undoing a write?** Oncer finds out whether a write happened; it
+doesn't roll one back.
