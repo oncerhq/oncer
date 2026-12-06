@@ -1,7 +1,7 @@
 [project]
 name = "oncer"
 dynamic = ["version"]
-description = "Exactly-once, verified external actions for AI agents."
+description = "Find out whether an AI agent's write actually happened, before anything is retried."
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

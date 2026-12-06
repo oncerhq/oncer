@@ -1,7 +1,7 @@
 """Shadow mode: record what Oncer would have done, never change what the caller sees.
 
 Every ledger step here is best-effort. A failure inside Oncer (store down, probe
-error, bad keys) is logged and swallowed so the wrapped call still runs exactly once
+error, bad keys) is logged and swallowed so the wrapped call still runs one time
 and its own result or exception reaches the caller unchanged.
 """
 
@@ -333,7 +333,7 @@ async def run_shadow(
     call: Call,
     invoke: InvokeFunction[T],
 ) -> T:
-    """Call `invoke` exactly once and return its result (or raise its exception)."""
+    """Call `invoke` one time and return its result (or raise its exception)."""
     recorder = _Recorder(clock=clock, spec=spec, call=call)
     await recorder.prepare(store_factory)
     ctx = recorder.context() or recorder.placeholder_context()
