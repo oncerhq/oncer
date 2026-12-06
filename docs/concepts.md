@@ -8,7 +8,7 @@ Every action ends in one of three statuses, with a message for the agent:
 |:---|:---|:---|
 | `COMMITTED` | It happened: the system confirmed it, or a probe found it. | It may confirm it to the user. |
 | `FAILED` | It didn't happen: the system rejected it, or a probe confirmed nothing was saved. | It may retry or tell the user it failed. |
-| `UNKNOWN` | Nobody knows yet. | Not to call the tool again; the result is being verified. |
+| `UNKNOWN` | Can't tell yet. | Not to call the tool again; the result is being verified. |
 
 Two more statuses only exist while Oncer works: `PENDING` (the intent is
 recorded) and `IN_FLIGHT` (the call is running).

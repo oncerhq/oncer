@@ -1,6 +1,6 @@
 site_name: oncer
 site_url: https://docs.oncer.dev/
-site_description: Stop AI agents from repeating writes when a call times out.
+site_description: Find out whether an AI agent's write actually happened, before anything is retried.
 repo_url: https://github.com/oncerhq/oncer
 repo_name: oncerhq/oncer
 edit_uri: ""
@@ -62,6 +62,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Quickstart: quickstart.md
+  - Why checking first isn't enough: check-then-retry.md
   - Concepts: concepts.md
   - Choosing a key: keys.md
   - Writing a probe: writing-a-probe.md
@@ -69,6 +70,5 @@ nav:
   - CLI reference: cli.md
   - Shadow mode: shadow-mode.md
   - Benchmark: benchmark.md
-  - Why check-then-retry isn't enough: check-then-retry.md
   - Limits and FAQ: limits-faq.md
   - Comparison: comparison.md

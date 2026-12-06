@@ -1,7 +1,7 @@
 # Benchmark
 
 The benchmark compares two ways of making the same create call against the bundled
-demo CRM, a small "legacy" system with no idempotency support:
+demo CRM, a small "legacy" system that accepts duplicates:
 
 - **Naive retry:** the usual loop. Up to 3 attempts, retrying timeouts, lost
   connections and 5xx responses, and trusting any 2xx.
