@@ -6,7 +6,7 @@ after a delay. Three ways to make the same call:
 
   --naive             on a timeout, call again
   --check-then-retry  on a timeout, search first, then call again
-  (default)           Oncer: the timeout is UNKNOWN; wait out the delay, then probe
+  (default)           Oncer: can't tell yet, so wait out the delay, then check
 
 The Oncer run uses the real executor and a real SQLite ledger, kept in a temporary
 folder until the next run, so `oncer timeline last --demo` can show it.
@@ -109,11 +109,16 @@ def _colour(text: str, code: str) -> str:
     return f"\033[{code}m{text}\033[0m"
 
 
-def _records_line(crm: DemoCrm, email: str) -> None:
+def _records_line(crm: DemoCrm, email: str, mode: Mode) -> None:
     ids = crm.ids(email)
     line = f"Records for {email}: {len(ids)}"
     if len(ids) > 1:
-        shown = _colour(f"{line} ({', '.join(ids)}) <- duplicate", "31")
+        line = f"{line} ({', '.join(ids)}) <- duplicate"
+        if mode == "check-then-retry":
+            line = f'{line}. "Not found" was wrong.'
+        shown = _colour(line, "31")
+    elif mode == "oncer":
+        shown = _colour(f"It happened. {line}", "32")
     else:
         shown = _colour(line, "32")
     print(f"\n  {shown}", flush=True)
@@ -126,8 +131,7 @@ async def _create_retrying(crm: DemoCrm, contact: Contact, *, check: bool) -> No
         _say("create contact", _colour(str(error), "33"))
     if check:
         found = crm.search(contact.email)
-        shown = f"{len(found)} found" + ("" if found else " (not in search yet)")
-        _say("search CRM", shown)
+        _say("check CRM", f"found {found[0]}" if found else "not found")
         if found:
             _say("result", f"already saved as {found[0]}")
             return
@@ -139,8 +143,10 @@ async def _with_oncer(crm: DemoCrm, contact: Contact, ledger: Path) -> None:
 
     def find_contact(contact: Contact) -> oncer.ProbeResult:
         found = crm.search(contact.email)
-        label = "probe CRM" if crm.creates else "check CRM"
-        _say(label, f"{len(found)} found" + (f": {found[0]}" if found else ""))
+        # Only the check after the timeout is shown; the one before acting finds none.
+        if crm.creates:
+            shown = f"found {', '.join(found)}" if found else "not found"
+            _say("check CRM", shown)
         if len(found) == 1:
             return oncer.ProbeResult.found(found[0])
         if found:
@@ -162,7 +168,10 @@ async def _with_oncer(crm: DemoCrm, contact: Contact, ledger: Path) -> None:
             try:
                 return await crm.create(contact)
             except TimeoutError as error:
-                _say("create contact", _colour(f"{error} -> UNKNOWN, no retry", "33"))
+                _say(
+                    "create contact",
+                    _colour(f"{error} -> can't tell yet, not retrying", "33"),
+                )
                 _say(
                     "wait",
                     f"{timing.search_wait:g}s, as search lags"
@@ -182,7 +191,7 @@ async def run_demo(mode: Mode = "oncer", timing: Timing | None = None) -> None:
     crm = DemoCrm(timing or Timing())
     contact = Contact(name="Ana Souza", email="ana@example.com")
     if mode == "oncer":
-        print("With Oncer: the timeout is UNKNOWN, and a probe settles it.\n")
+        print("With Oncer: on a timeout, wait until search can see it, then check.\n")
         ledger = demo_ledger_path()
         shutil.rmtree(ledger.parent, ignore_errors=True)
         ledger.parent.mkdir(parents=True)
@@ -193,7 +202,7 @@ async def run_demo(mode: Mode = "oncer", timing: Timing | None = None) -> None:
     else:
         print("Check, then retry: on a timeout, search first, then call again.\n")
         await _create_retrying(crm, contact, check=True)
-    _records_line(crm, contact.email)
+    _records_line(crm, contact.email, mode)
     if mode == "oncer":
         print(f"\n{TIMELINE_HINT}", flush=True)
 

@@ -29,21 +29,21 @@ EXPECTED: dict[Mode, list[str]] = {
         "Check, then retry: on a timeout, search first, then call again.",
         "",
         "  create contact   no reply after 0.01s",
-        "  search CRM       0 found (not in search yet)",
+        "  check CRM        not found",
         "  retry            saved as c_2",
         "",
-        "  Records for ana@example.com: 2 (c_1, c_2) <- duplicate",
+        "  Records for ana@example.com: 2 (c_1, c_2) <- duplicate."
+        ' "Not found" was wrong.',
     ],
     "oncer": [
-        "With Oncer: the timeout is UNKNOWN, and a probe settles it.",
+        "With Oncer: on a timeout, wait until search can see it, then check.",
         "",
-        "  check CRM        0 found",
-        "  create contact   no reply after 0.01s -> UNKNOWN, no retry",
+        "  create contact   no reply after 0.01s -> can't tell yet, not retrying",
         "  wait             0.1s, as search lags 0.02s behind saves",
-        "  probe CRM        1 found: c_1",
+        "  check CRM        found c_1",
         "  result           COMMITTED (c_1)",
         "",
-        "  Records for ana@example.com: 1",
+        "  It happened. Records for ana@example.com: 1",
         "",
         "See what happened: oncer timeline last --demo",
     ],
@@ -78,7 +78,8 @@ async def test_check_then_retry_skips_the_retry_once_search_shows_the_record(
 ) -> None:
     await demo.run_demo("check-then-retry", Timing(0.05, 0.0, 0.0))
     out = capsys.readouterr().out
-    assert "already saved as c_1" in out and "Records for ana@example.com: 1" in out
+    assert "check CRM        found c_1" in out and "already saved as c_1" in out
+    assert "Records for ana@example.com: 1" in out and "wrong" not in out
 
 
 async def test_only_the_oncer_run_writes_a_ledger_and_it_is_fresh_each_time(
