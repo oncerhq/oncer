@@ -1,4 +1,4 @@
-"""Declaring guarded actions: the `@oncer.action` decorator and `oncer.wrap`."""
+"""Declaring actions: the `@oncer.action` decorator and `oncer.wrap`."""
 
 import asyncio
 import functools
@@ -36,7 +36,7 @@ R = TypeVar("R")
 
 
 class Action(Generic[R]):
-    """A function guarded by Oncer. Call it (await it) like the original.
+    """A function wrapped by Oncer. Call it (await it) like the original.
 
     Enforce mode returns an OncerResult; shadow mode returns exactly what the
     function returns, or raises what it raises.
@@ -195,7 +195,7 @@ class ActionDecorator:
 
 
 def action(**options: Unpack[ActionOptions]) -> ActionDecorator:
-    """Decorate a function so it runs exactly once per business intent.
+    """Decorate a function so each business intent runs once, with its outcome checked.
 
     Example:
         @oncer.action(type="crm.create_contact", keys=lambda c: {"email": c.email})
@@ -217,7 +217,7 @@ def wrap(function: Callable[..., R], **options: Unpack[ActionOptions]) -> Action
 
 # Any: the overloads above carry the real types; this body serves both.
 def wrap(function: Callable[..., Any], **options: Unpack[ActionOptions]) -> Action[Any]:
-    """Guard an existing function without a decorator; same options as `action`."""
+    """Wrap an existing function without a decorator; same options as `action`."""
     _validate(options)
     action_type = options["type"]
     spec = ActionSpec(

@@ -1,4 +1,4 @@
-"""Oncer: exactly-once, verified external actions for AI agents."""
+"""Oncer: find out whether an AI agent's write actually happened, before a retry."""
 
 from oncer import sync
 from oncer.action import Action, action, wrap

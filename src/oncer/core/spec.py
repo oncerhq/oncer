@@ -1,4 +1,4 @@
-"""The declared, validated configuration of one guarded action."""
+"""The declared, validated configuration of one action."""
 
 import inspect
 from collections.abc import Awaitable, Callable, Iterable, Mapping
