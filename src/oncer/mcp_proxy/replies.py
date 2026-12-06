@@ -44,7 +44,7 @@ def kept_result(result: CallToolResult) -> dict[str, object]:
 
 def guard(server: str) -> str:
     """How every Oncer-authored message starts: who is speaking, for whom."""
-    return f"Oncer (the write guard between you and {server}):"
+    return f"Oncer (checking writes to {server}):"
 
 
 def server_name(upstream: Client) -> str:

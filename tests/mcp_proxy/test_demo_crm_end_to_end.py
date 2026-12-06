@@ -27,7 +27,7 @@ match = { email = "email", name = "name" }
 external_ref = "id"
 """
 
-DEMO_GUARD = "Oncer (the write guard between you and demo-crm):"
+DEMO_GUARD = "Oncer (checking writes to demo-crm):"
 
 
 def write_config(tmp_path: Path, crm: str, store_url: str, *, probe: bool) -> Path:
