@@ -48,7 +48,8 @@ def describe_event(kind: str, data: object) -> str:
 
 
 def _intent(data: Mapping[str, object]) -> str:
-    return f"Intent recorded: {data.get('action_type')} ({data.get('mode')} mode)"
+    # The mode is in the timeline's header line.
+    return f"Intent recorded: {data.get('action_type')}"
 
 
 def _status(data: Mapping[str, object]) -> str:

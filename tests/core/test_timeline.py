@@ -45,7 +45,7 @@ CASES: list[tuple[str, object, str]] = [
     (
         "intent_recorded",
         {"action_type": "crm.x", "mode": "shadow"},
-        "Intent recorded: crm.x (shadow mode)",
+        "Intent recorded: crm.x",
     ),
     (
         "status_changed",
