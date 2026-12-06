@@ -180,6 +180,11 @@ in [docs/benchmark.md](docs/benchmark.md).
 - **The result depends on configuration:** a search wait shorter than the
   system's delay lets duplicates through (see the
   [benchmark](docs/benchmark.md#what-happens-if-oncer-is-misconfigured)).
+- **Late commits.** If the system commits a write after Oncer's wait has ended,
+  the probe can miss it and the retry makes a duplicate. Set `visibility_delay`
+  to cover how long writes can take to land, and where the API accepts an
+  idempotency key, pass Oncer's stable key (`ctx.action_id`, or `inject_key` in
+  the MCP proxy) so the system recognises the retry.
 - **The benchmark uses the real clock**, so a very busy machine can add timeouts
   nobody chose; it warns when that happens.
 

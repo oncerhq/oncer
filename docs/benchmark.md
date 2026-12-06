@@ -97,8 +97,9 @@ lands near the moment a record turns visible; a test checks this.
 - **Response lost after save:** the CRM saves, then never answers; the client
   times out.
 - **Error returned after save:** the CRM saves, then answers 500.
-- **Save slower than timeout:** the CRM saves, but answers after the client's
-  timeout.
+- **Save slower than timeout:** the CRM saves at once, but answers after the
+  client's timeout. The write has landed before Oncer probes, so this isn't a
+  late commit (see [Limits](limits-faq.md)).
 - **Request lost before save:** nothing is saved, and the client times out.
 - **Crash mid-call, then restart:** the worker process is killed either before it
   sends the request or after the save, then the job runs again.
