@@ -16,6 +16,11 @@
 - **The guarantee depends on configuration.** A `visibility_delay` shorter than
   the system's search delay lets a probe miss a record that exists. The
   [benchmark](benchmark.md) shows what that does.
+- **Late commits.** If the system commits a write after Oncer's wait has ended,
+  the probe can miss it and the retry makes a duplicate. Set `visibility_delay`
+  to cover how long writes can take to land, and where the API accepts an
+  idempotency key, pass Oncer's stable key (`ctx.action_id`, or `inject_key` in
+  the [MCP proxy](mcp-proxy.md)) so the system recognises the retry.
 - **The benchmark uses the real clock.** Timeouts and delays are real seconds on
   your machine. A very busy machine can add timeouts nobody chose; the benchmark
   warns when that happens.
