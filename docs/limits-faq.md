@@ -45,10 +45,10 @@ like a secret are redacted before anything is stored, logged or serialised.
 **What if the ledger is down?** The write doesn't run: Oncer records the intent
 before every call, and won't call without it.
 
-**Can I use it with a system that has idempotency keys?** Yes, but you may not
-need to: pass the key and let the system deduplicate. If you still want Oncer's
-ledger and probes, `ctx.action_id` is a stable key you can pass along (the MCP
-proxy's `inject_key` does this).
+**Can I use it with a system that has idempotency keys?** Yes. Pass Oncer's
+action ID as the key: it stays the same across an agent's retries and restarts,
+because it comes from business data. Oncer's ledger also outlasts the provider's
+key window, and still checks what happened after a timeout.
 
 **Does it work with LangGraph, the OpenAI Agents SDK, Pydantic AI...?** Yes: wrap
 the function your tool calls, or put the MCP proxy in front of the tool's server.
