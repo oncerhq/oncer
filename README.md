@@ -26,8 +26,8 @@ not "it didn't".
   retries, and now there are two records, two emails, two orders.
 - **Phantom success:** the agent says "done", but it didn't happen.
 
-Idempotency keys solve this where the system supports them. Most portals, ERPs,
-EHRs and older CRMs don't.
+Idempotency keys help where the system supports them. Most systems agents write
+into don't, and an agent's retry often arrives with a new key.
 
 ## Checking first isn't enough
 
@@ -37,9 +37,9 @@ search right after a timeout says "not found" for a write that happened, and the
 retry makes the duplicate. Oncer waits until search can see the write, then
 checks. More in [Why checking first isn't enough](https://docs.oncer.dev/check-then-retry/).
 
-In one study of nine recent models, frontier agents duplicated a write in TODO%
-and TODO% of episodes when a read right after the failure couldn't show the
-outcome ([arXiv:2609.29095](https://arxiv.org/abs/2609.29095)).
+In a study of nine models, frontier agents duplicated a write in 56% and 74% of
+episodes where an immediate read-back couldn't reveal the outcome, against about
+0.5% where it could ([arXiv:2609.29095](https://arxiv.org/abs/2609.29095)).
 
 ![oncer demo: the same timed-out create, three ways](docs/demo.gif)
 
