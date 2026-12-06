@@ -120,11 +120,10 @@ The proxy never tells the model to try again for anything that isn't `FAILED`.
 ## What the model sees
 
 Every reply keeps the upstream's content and structured content, plus one plain
-sentence saying whether the write happened, didn't, or is unknown. It starts
-"Oncer (the write guard between you and &lt;server&gt;):", with the upstream
-server's name, so the model doesn't take it
-for the server's words, and the server's own error text is labelled as the
-server's. Anything that isn't `COMMITTED` is an error result.
+sentence saying whether the write happened, didn't, or can't be told yet. It
+starts "Oncer (checking writes to &lt;server&gt;):", with the upstream server's
+name, so the model doesn't take it for the server's words, and the server's own
+error text is labelled as the server's. Anything that isn't `COMMITTED` is an error result.
 `_meta["io.oncer/result"]` carries the status for programs.
 
 Clients differ in what they pass to the model. Tested with Claude Code and the

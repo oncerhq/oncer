@@ -38,7 +38,7 @@ CONFIG = ProxyConfig.model_validate(
 )
 ANA = {"name": "Ana", "email": "ana@example.com", "phone": "+55 11 99999-0000"}
 
-DEMO_GUARD = "Oncer (the write guard between you and demo-crm):"
+DEMO_GUARD = "Oncer (checking writes to demo-crm):"
 
 
 async def records(crm: str, email: str) -> int:
