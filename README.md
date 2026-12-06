@@ -29,6 +29,11 @@ not "it didn't".
 Idempotency keys help where the system supports them. Most systems agents write
 into don't, and an agent's retry often arrives with a new key.
 
+Agents can't reliably tell on their own: in a study of nine models, frontier
+agents duplicated a write in 56% and 74% of runs where reading back couldn't
+show what had happened, against about 0.5% where it could
+([arXiv:2609.29095](https://arxiv.org/abs/2609.29095)).
+
 ## Checking first isn't enough
 
 The usual fix is to search before retrying. But many systems show a new record
@@ -36,10 +41,6 @@ in search only after a delay (an index refresh, a read replica, a cache), so a
 search right after a timeout says "not found" for a write that happened, and the
 retry makes the duplicate. Oncer waits until search can see the write, then
 checks. More in [Why checking first isn't enough](https://docs.oncer.dev/check-then-retry/).
-
-In a study of nine models, frontier agents duplicated a write in 56% and 74% of
-episodes where an immediate read-back couldn't reveal the outcome, against about
-0.5% where it could ([arXiv:2609.29095](https://arxiv.org/abs/2609.29095)).
 
 ![oncer demo: the same timed-out create, three ways](docs/demo.gif)
 
