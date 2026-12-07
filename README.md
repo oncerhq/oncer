@@ -47,9 +47,13 @@ the record, checks, finds it. It happened, and there's one record.*
 ## Quickstart
 
 ```bash
-pip install oncer
+pip install oncer  # requires Python 3.11+
 oncer demo        # a few seconds, offline
 ```
+
+If pip says `from versions: none`, it found no release for your Python:
+check that `python --version` is 3.11 or newer, and upgrade pip
+(`python -m pip install -U pip`).
 
 Wrap a function: say which arguments identify the write (`keys`) and how to look
 for it in the real system (`probe`). This runs as it is, against the demo's CRM:
@@ -75,6 +79,7 @@ def find_contact(contact: Contact) -> oncer.ProbeResult:
     keys=lambda contact: {"email": contact.email.lower()},
     probe=find_contact,
     visibility_delay=1.5,  # at least the time search takes to show a new record
+    external_ref=str,  # the call returns the new record's ID
 )
 async def create_contact(contact: Contact) -> str:
     return await crm.create(contact)
@@ -91,7 +96,24 @@ Then `oncer timeline last` shows what happened, step by step.
 No code to change? Put the MCP proxy in front of your MCP server:
 
 ```bash
-claude mcp add crm -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
+claude mcp add crm -e CRM_TOKEN=your-token -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
+```
+
+MCP clients start the proxy with a minimal environment, so pass the secrets your
+config reads (here `${CRM_TOKEN}`) with `-e`, or in Claude Desktop with an `env`
+block:
+
+```json
+{
+  "mcpServers": {
+    "crm": {
+      "command": "uvx",
+      "args": ["--from", "oncer[mcp]", "oncer", "mcp-proxy",
+               "--config", "/absolute/path/to/oncer-mcp.toml"],
+      "env": { "CRM_TOKEN": "your-token" }
+    }
+  }
+}
 ```
 
 The [config reference](https://docs.oncer.dev/mcp-proxy/) shows how to mark write

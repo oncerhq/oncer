@@ -15,7 +15,7 @@ oncer mcp-proxy --config oncer-mcp.toml             # add --shadow to only recor
 For Claude Code, without installing anything first:
 
 ```bash
-claude mcp add crm -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
+claude mcp add crm -e CRM_TOKEN=your-token -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
 ```
 
 For Claude Desktop, in `claude_desktop_config.json`:
@@ -26,11 +26,16 @@ For Claude Desktop, in `claude_desktop_config.json`:
     "crm": {
       "command": "uvx",
       "args": ["--from", "oncer[mcp]", "oncer", "mcp-proxy",
-               "--config", "/absolute/path/to/oncer-mcp.toml"]
+               "--config", "/absolute/path/to/oncer-mcp.toml"],
+      "env": { "CRM_TOKEN": "your-token" }
     }
   }
 }
 ```
+
+MCP clients start the proxy with a minimal environment, not your shell's, so
+pass every secret the config reads (`${CRM_TOKEN}` in the config below) with
+`-e` or the `env` block.
 
 On startup the proxy prints one line on stderr saying which mode it's in:
 `oncer mcp-proxy: enforcing (ledger: ...)`, or `oncer mcp-proxy: SHADOW MODE:
