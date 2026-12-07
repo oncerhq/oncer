@@ -1,6 +1,6 @@
 site_name: oncer
 site_url: https://docs.oncer.dev/
-site_description: Find out whether an AI agent's write actually happened, before anything is retried.
+site_description: Reliable writes for AI agents that act on real systems.
 repo_url: https://github.com/oncerhq/oncer
 repo_name: oncerhq/oncer
 edit_uri: ""
@@ -23,19 +23,17 @@ theme:
   logo: assets/logo.svg
   favicon: assets/favicon.svg
   font: false  # Geist is self-hosted in docs/assets/fonts (OFL), like oncer.dev
-  # Light (oncer.dev's paper look) by default, dark on request or by system
-  # preference. Colours are in docs/stylesheets/oncer.css; "custom" keeps
-  # Material's own primary/accent colours out of it.
+  # Light (oncer.dev's paper look) for everyone, whatever the OS setting;
+  # dark through the toggle. Colours are in docs/stylesheets/oncer.css;
+  # "custom" keeps Material's own primary/accent colours out of it.
   palette:
-    - media: "(prefers-color-scheme: light)"
-      scheme: oncer-light
+    - scheme: oncer-light
       primary: custom
       accent: custom
       toggle:
         icon: material/weather-night
         name: Dark mode
-    - media: "(prefers-color-scheme: dark)"
-      scheme: slate
+    - scheme: slate
       primary: custom
       accent: custom
       toggle:

@@ -2,9 +2,9 @@
 
 **Agents guess. Oncer checks.**
 
-A timeout doesn't mean it failed. Your agent can't tell, so it charges
-twice, books twice, or says "done" when nothing happened. Oncer finds
-out what really happened before anything is retried.
+Reliable writes for AI agents that act on real systems. When a call
+errors, times out or hangs, Oncer finds out whether the write actually
+happened before anything is retried.
 
 Recorded before it runs · Checked against the real system · Unclear
 cases go to a person
