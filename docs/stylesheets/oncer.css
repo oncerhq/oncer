@@ -1,4 +1,5 @@
-/* The oncer.dev look for the docs: dark, Geist, one mint accent. */
+/* The oncer.dev look for the docs: paper and ink by default (scheme "oncer-light"),
+   dark with one mint accent on request (scheme "slate"). Geist throughout. */
 
 @font-face {
   font-family: "Geist";
@@ -15,7 +16,8 @@
 }
 
 :root {
-  /* oncer.dev's design tokens (dark mode). */
+  /* oncer.dev's design tokens, dark. The light scheme redefines them below, so
+     the component rules further down serve both schemes. */
   --oncer-bg: #0a0a0a;
   --oncer-surface: #111111;
   --oncer-surface-2: #171717;
@@ -49,7 +51,7 @@
   --oncer-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 
-[data-md-color-scheme="oncer"] {
+[data-md-color-scheme="slate"] {
   color-scheme: dark;
   --md-default-bg-color: var(--oncer-bg);
   --md-default-bg-color--light: var(--oncer-surface);
@@ -99,6 +101,91 @@
   --md-shadow-z3: none;
   --md-admonition-bg-color: var(--oncer-surface);
   --md-admonition-fg-color: var(--oncer-text);
+  --md-text-font-family: var(--oncer-sans);
+  --md-code-font-family: var(--oncer-mono);
+}
+
+/* Light: oncer.dev's paper ledger. The --oncer-* tokens are redefined so the
+   shared component rules below pick them up; code blocks stay dark, like the
+   site's dark cards. */
+[data-md-color-scheme="oncer-light"] {
+  color-scheme: light;
+  --oncer-paper: #f5f3ed;
+  --oncer-ink: #16150f;
+  --oncer-ink-2: #4a473f;
+  --oncer-rule: #ddd8cc;
+  --oncer-card: #141312;
+  --oncer-card-border: #2a2825;
+
+  --oncer-bg: var(--oncer-paper);
+  --oncer-surface: #efece4;
+  --oncer-surface-2: #e9e5db;
+  --oncer-border: var(--oncer-rule);
+  --oncer-text: var(--oncer-ink);
+  --oncer-muted: var(--oncer-ink-2);
+  --oncer-faint: #8a857b;
+  --oncer-accent: #0e7a4e;
+  --oncer-accent-ink: var(--oncer-paper);
+  --oncer-glow: rgba(14, 122, 78, 0.12);
+
+  /* Status colours on paper. PENDING and UNKNOWN text use a darker shade of
+     the same hue: #8a857b and #a86a12 are under 4.5:1 on paper. */
+  --oncer-red: #c0362c;
+  --oncer-amber: #a86a12;
+  --oncer-amber-text: #9a6111;
+  --oncer-blue: #2f5bd3;
+  --oncer-gray: #8a857b;
+  --oncer-gray-text: #716c64;
+
+  --md-default-bg-color: var(--oncer-paper);
+  --md-default-bg-color--light: var(--oncer-surface);
+  --md-default-bg-color--lighter: var(--oncer-surface-2);
+  --md-default-bg-color--lightest: var(--oncer-rule);
+  --md-default-fg-color: var(--oncer-ink);
+  --md-default-fg-color--light: var(--oncer-ink-2);
+  --md-default-fg-color--lighter: var(--oncer-faint);
+  --md-default-fg-color--lightest: var(--oncer-rule);
+  --md-primary-fg-color: var(--oncer-paper);
+  --md-primary-fg-color--light: var(--oncer-surface);
+  --md-primary-fg-color--dark: var(--oncer-paper);
+  --md-primary-bg-color: var(--oncer-ink);
+  --md-primary-bg-color--light: var(--oncer-ink-2);
+  --md-accent-fg-color: var(--oncer-accent);
+  --md-accent-fg-color--transparent: var(--oncer-glow);
+  --md-accent-bg-color: var(--oncer-paper);
+  --md-accent-bg-color--light: var(--oncer-paper);
+  --md-typeset-color: var(--oncer-ink);
+  --md-typeset-a-color: var(--oncer-accent);
+  --md-typeset-mark-color: var(--oncer-glow);
+  --md-typeset-table-color: var(--oncer-rule);
+  --md-typeset-table-color--light: var(--oncer-surface);
+  /* Code blocks: the dark scheme's card and highlighting. */
+  --md-code-bg-color: var(--oncer-card);
+  --md-code-fg-color: #ededed;
+  --md-code-hl-color: rgba(52, 211, 153, 0.18);
+  --md-code-hl-color--light: rgba(52, 211, 153, 0.08);
+  --md-code-hl-keyword-color: var(--oncer-code-keyword);
+  --md-code-hl-string-color: var(--oncer-code-string);
+  --md-code-hl-function-color: var(--oncer-code-function);
+  --md-code-hl-name-color: #ededed;
+  --md-code-hl-number-color: var(--oncer-code-number);
+  --md-code-hl-constant-color: var(--oncer-code-number);
+  --md-code-hl-special-color: var(--oncer-code-string);
+  --md-code-hl-operator-color: #a3a3a3;
+  --md-code-hl-punctuation-color: #a3a3a3;
+  --md-code-hl-comment-color: var(--oncer-code-comment);
+  --md-code-hl-generic-color: #a3a3a3;
+  --md-code-hl-variable-color: #ededed;
+  --md-footer-bg-color: var(--oncer-paper);
+  --md-footer-bg-color--dark: var(--oncer-paper);
+  --md-footer-fg-color: var(--oncer-ink-2);
+  --md-footer-fg-color--light: var(--oncer-ink-2);
+  --md-footer-fg-color--lighter: var(--oncer-ink-2);
+  --md-shadow-z1: none;
+  --md-shadow-z2: none;
+  --md-shadow-z3: none;
+  --md-admonition-bg-color: transparent;
+  --md-admonition-fg-color: var(--oncer-ink);
   --md-text-font-family: var(--oncer-sans);
   --md-code-font-family: var(--oncer-mono);
 }
@@ -348,4 +435,152 @@ pre {
 
 .md-copyright a {
   color: var(--oncer-accent);
+}
+
+/* The demo GIF stays dark in both schemes, framed like the site's cards. */
+.md-typeset img[src$="demo.gif"] {
+  border: 1px solid var(--oncer-border);
+  border-radius: 12px;
+}
+
+/* ---- Light scheme only ------------------------------------------------- */
+
+/* The ring logo is drawn light for the dark header; ink on paper. */
+[data-md-color-scheme="oncer-light"] .md-header__button.md-logo img {
+  filter: brightness(0.09);
+}
+
+[data-md-color-scheme="oncer-light"] .md-search__form {
+  background-color: var(--oncer-surface);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset :is(h1, h2, h3, h4) {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+/* Labels in Geist Mono: nav section titles, the contents title, the
+   previous/next labels, admonition titles, table headers. */
+[data-md-color-scheme="oncer-light"] :is(.md-nav__title, .md-nav__item--section > .md-nav__link, .md-footer__direction) {
+  font-family: var(--oncer-mono);
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-md-color-scheme="oncer-light"] .md-nav__title {
+  color: var(--oncer-ink-2);
+}
+
+/* Code blocks are dark cards on the paper. */
+[data-md-color-scheme="oncer-light"] .md-typeset pre {
+  border-color: var(--oncer-card-border);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset .md-clipboard {
+  color: #8f8f8f;
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset .md-clipboard:is(:focus, :hover) {
+  color: #34d399;
+}
+
+/* Inline code stays on the paper. */
+[data-md-color-scheme="oncer-light"] .md-typeset :not(pre) > code {
+  background-color: var(--oncer-surface);
+  border-color: var(--oncer-rule);
+  color: var(--oncer-ink);
+}
+
+/* Tables: no box, rules between rows, mono uppercase headers. */
+[data-md-color-scheme="oncer-light"] .md-typeset table:not([class]) {
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset table:not([class]) th {
+  background-color: transparent;
+  border-bottom: 1px solid var(--oncer-rule);
+  color: var(--oncer-ink-2);
+  font-family: var(--oncer-mono);
+  font-size: 0.62rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset table:not([class]) :is(td, th) {
+  padding-left: 0.6em;
+  padding-right: 0.6em;
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset table:not([class]) td {
+  border-top: 0;
+  border-bottom: 1px solid var(--oncer-rule);
+}
+
+/* Admonitions: a hairline box, no fill, a left rule in the status colour. */
+[data-md-color-scheme="oncer-light"] .md-typeset :is(.admonition, details) {
+  --oncer-adm: var(--oncer-blue);
+  background-color: transparent;
+  border: 1px solid var(--oncer-rule);
+  border-left: 3px solid var(--oncer-adm);
+  border-radius: 4px;
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset :is(.admonition, details):is(.warning, .caution, .attention) {
+  --oncer-adm: var(--oncer-amber);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset :is(.admonition, details):is(.danger, .error, .failure, .fail, .missing, .bug) {
+  --oncer-adm: var(--oncer-red);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset :is(.admonition, details):is(.tip, .hint, .important, .success, .check, .done) {
+  --oncer-adm: var(--oncer-accent);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset :is(.admonition-title, summary) {
+  background-color: transparent;
+  font-family: var(--oncer-mono);
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset :is(.admonition-title, summary)::before {
+  background-color: var(--oncer-adm);
+}
+
+/* Status chips on paper: outlined, no fill. */
+[data-md-color-scheme="oncer-light"] .md-typeset code.oncer-status {
+  background-color: transparent;
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset code.oncer-status--green {
+  color: var(--oncer-accent);
+  border-color: var(--oncer-accent);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset code.oncer-status--blue {
+  color: var(--oncer-blue);
+  border-color: var(--oncer-blue);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset code.oncer-status--red {
+  color: var(--oncer-red);
+  border-color: var(--oncer-red);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset code.oncer-status--amber {
+  color: var(--oncer-amber-text);
+  border-color: var(--oncer-amber);
+}
+
+[data-md-color-scheme="oncer-light"] .md-typeset code.oncer-status--gray {
+  color: var(--oncer-gray-text);
+  border-color: var(--oncer-gray);
 }
