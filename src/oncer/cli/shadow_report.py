@@ -229,7 +229,8 @@ def render_report(report: ShadowReport) -> list[str]:
     if not any(calls.values()) and report.actions_recorded == 0:
         lines.append(
             f"No shadow-mode activity {_during(report.period)}. Is the agent running"
-            ' with mode="shadow" and the same ONCER_STORE as this command?'
+            ' with mode="shadow" and the same ledger (--store or ONCER_STORE) as'
+            " this command?"
         )
         return lines + _other(report)
     lines.append(

@@ -18,6 +18,7 @@ def find_contact(contact: Contact) -> oncer.ProbeResult:
     keys=lambda contact: {"email": contact.email.lower()},
     probe=find_contact,
     visibility_delay=1.5,  # at least the time search takes to show a new record
+    external_ref=str,  # the call returns the new record's ID
 )
 async def create_contact(contact: Contact) -> str:
     return await crm.create(contact)

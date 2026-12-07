@@ -14,7 +14,7 @@ Works with any API or MCP server, and with browser agents.
 ![oncer demo: the same timed-out create, three ways](demo.gif)
 
 ```bash
-pip install oncer
+pip install oncer  # requires Python 3.11+
 oncer demo
 ```
 

@@ -11,6 +11,14 @@ CLONE_HINT = (
 )
 
 
+USAGE = """\
+usage: oncer bench [BENCHMARK OPTIONS]
+
+Run the published benchmark: naive retries vs Oncer against the demo CRM.
+It runs from a checkout of the repository; there, oncer bench --help lists
+the benchmark's own options."""
+
+
 def find_checkout(start: Path) -> Path | None:
     """The nearest folder at or above `start` that holds apps/bench."""
     for folder in (start, *start.parents):
@@ -23,6 +31,9 @@ def run_bench(arguments: Sequence[str], start: Path | None = None) -> int:
     """Run `python -m apps.bench` in the checkout; without one, say how to get it."""
     checkout = find_checkout(start or Path.cwd())
     if checkout is None:
+        if "-h" in arguments or "--help" in arguments:
+            print(USAGE)
+            return 0
         print(CLONE_HINT, file=sys.stderr)
         return 1
     command = [sys.executable, "-m", "apps.bench", *arguments]

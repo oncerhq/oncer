@@ -5,6 +5,7 @@ Every command reads the ledger from --store, else ONCER_STORE, else ./oncer.db.
 
 import argparse
 import asyncio
+import importlib.util
 import logging
 import sys
 import traceback
@@ -14,6 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
 
+from oncer import __version__
 from oncer.cli.bench import run_bench
 from oncer.cli.commands import (
     LAST,
@@ -48,6 +50,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         # Everything after `bench` is the benchmark's own, options included.
         return run_bench(arguments[1:])
     args = _parser().parse_args(arguments)
+    missing = _missing_mcp_extra(args)
+    if missing:
+        # Before the config is read: without the extra nothing past here can run.
+        print(missing, file=sys.stderr)
+        return 1
     if not logging.getLogger().handlers:
         logging.basicConfig(level=logging.WARNING, format="%(message)s")
     try:
@@ -195,6 +202,19 @@ async def _mcp_probes(path: Path, store: LedgerStore) -> AsyncIterator[None]:
         raise CliError(str(error)) from error
 
 
+def _missing_mcp_extra(args: argparse.Namespace) -> str | None:
+    """What to say when a command needs `oncer[mcp]` and it isn't installed."""
+    if args.command == "mcp-proxy":
+        command = "oncer mcp-proxy"
+    elif args.command == "shadow-report" and args.probe and args.mcp_config:
+        command = "oncer shadow-report --mcp-config"
+    else:
+        return None
+    if importlib.util.find_spec("mcp") is not None:
+        return None
+    return f"{command} needs the mcp extra: pip install 'oncer[mcp]'"
+
+
 def _mcp_proxy_module() -> ModuleType:
     try:
         from oncer.mcp_proxy import run
@@ -225,6 +245,7 @@ def _parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     _debug(parser, default=False)
+    parser.add_argument("--version", action="version", version=f"oncer {__version__}")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     listing = _command(commands, "list", "List actions, newest first.")
@@ -338,7 +359,7 @@ def _command(
     commands: "argparse._SubParsersAction[argparse.ArgumentParser]",
     name: str,
     summary: str,
-    store_help: str = "ledger URL (default: ONCER_STORE)",
+    store_help: str = "ledger URL (default: ONCER_STORE, else ./oncer.db)",
 ) -> argparse.ArgumentParser:
     command = commands.add_parser(name, help=summary, description=summary)
     command.add_argument("--store", help=store_help)

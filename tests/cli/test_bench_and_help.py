@@ -1,9 +1,11 @@
-"""`oncer bench` from a checkout or not, and what `oncer --help` ends with."""
+"""`oncer bench` from a checkout or not, `--version`, help, and a missing extra."""
 
+import importlib.util
 from pathlib import Path
 
 import pytest
 
+import oncer
 from oncer.cli import main
 from oncer.cli.bench import CLONE_HINT, find_checkout, run_bench
 
@@ -48,3 +50,51 @@ def test_help_ends_with_the_docs_and_the_contact(
     assert "Docs: https://docs.oncer.dev" in out
     for command in ("demo", "bench", "timeline", "mcp-proxy"):
         assert f"    {command}" in out
+
+
+def test_bench_help_outside_a_checkout_shows_usage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for flag in ("--help", "-h"):
+        assert run_bench([flag], start=tmp_path) == 0
+        out, err = capsys.readouterr()
+        assert out.startswith("usage: oncer bench")
+        assert CLONE_HINT not in out + err
+
+
+def test_version_prints_the_package_version(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as exited:
+        main(["--version"])
+    assert exited.value.code == 0
+    assert capsys.readouterr().out == f"oncer {oncer.__version__}\n"
+
+
+@pytest.mark.parametrize(
+    ("argv", "command"),
+    [
+        (["mcp-proxy", "--config", "missing.toml"], "oncer mcp-proxy"),
+        (
+            ["shadow-report", "--probe", "--mcp-config", "missing.toml"],
+            "oncer shadow-report --mcp-config",
+        ),
+    ],
+)
+def test_mcp_commands_without_the_extra_say_how_to_install_it(
+    argv: list[str],
+    command: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    real_find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *rest: None if name == "mcp" else real_find_spec(name, *rest),
+    )
+    assert main(argv) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    # Said before the config is read: missing.toml doesn't exist.
+    assert err == f"{command} needs the mcp extra: pip install 'oncer[mcp]'\n"
