@@ -48,7 +48,7 @@ before every call, and won't call without it.
 **Can I use it with a system that has idempotency keys?** Yes. Pass Oncer's
 action ID as the key: it stays the same across an agent's retries and restarts,
 because it comes from business data. Oncer's ledger also outlasts the provider's
-key window, and still checks what happened after a timeout.
+key window, and still checks what happened after an unclear result.
 
 **Does it work with LangGraph, the OpenAI Agents SDK, Pydantic AI...?** Yes: wrap
 the function your tool calls, or put the MCP proxy in front of the tool's server.

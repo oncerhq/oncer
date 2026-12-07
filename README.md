@@ -2,9 +2,9 @@
 
 **Agents guess. Oncer checks.**
 
-A timeout doesn't mean it failed. Your agent can't tell, so it charges
-twice, books twice, or says "done" when nothing happened. Oncer finds
-out what really happened before anything is retried.
+Reliable writes for AI agents that act on real systems. When a call
+errors, times out or hangs, Oncer finds out whether the write actually
+happened before anything is retried.
 
 Recorded before it runs · Checked against the real system · Unclear
 cases go to a person
@@ -19,8 +19,8 @@ help getting it right? I'd love to talk: [jay@oncer.dev](mailto:jay@oncer.dev)
 
 ## The problem
 
-Your agent's save timed out. Did it happen? A timeout means "can't tell yet",
-not "it didn't".
+Your agent's save errored, timed out or hung. Did it happen? An unclear result
+means "can't tell yet", not "it didn't".
 
 - **Phantom failure:** it happened, but the agent thinks it didn't. It
   retries, and now there are two records, two emails, two orders.
@@ -28,11 +28,6 @@ not "it didn't".
 
 Idempotency keys help where the system supports them. Most systems agents write
 into don't, and an agent's retry often arrives with a new key.
-
-Agents can't reliably tell on their own: in a study of nine models, frontier
-agents duplicated a write in 56% and 74% of runs where reading back couldn't
-show what had happened, against about 0.5% where it could
-([arXiv:2609.29095](https://arxiv.org/abs/2609.29095)).
 
 ## Checking first isn't enough
 
@@ -133,7 +128,7 @@ record intent ──▶ call the system ──▶ clear answer ──▶ COMMITT
   doesn't call the system again.
 - **Check before acting, one worker at a time.** The probe runs before the first
   call, and a lease stops two workers or agents from running one action at once.
-- **A timeout is "can't tell yet".** Oncer waits for the system's search to catch
+- **An unclear result is "can't tell yet".** Oncer waits for the system's search to catch
   up, then probes. It retries only after the probe confirms nothing was saved.
 
 ## What the agent is told
