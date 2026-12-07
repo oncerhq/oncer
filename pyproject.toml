@@ -2,9 +2,22 @@
 name = "oncer"
 dynamic = ["version"]
 description = "Reliable writes for AI agents that act on real systems."
+readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "Jay Kanakiya", email = "jay@oncer.dev" }]
+keywords = ["ai-agents", "mcp", "reliability", "retries", "idempotency"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Typing :: Typed",
+]
 dependencies = [
     "pydantic>=2.7",
     "aiosqlite>=0.20",
@@ -19,7 +32,9 @@ all = ["oncer[postgres,mcp,browser]"]
 
 [project.urls]
 Homepage = "https://oncer.dev"
+Documentation = "https://docs.oncer.dev"
 Repository = "https://github.com/oncerhq/oncer"
+Issues = "https://github.com/oncerhq/oncer/issues"
 
 [dependency-groups]
 dev = [

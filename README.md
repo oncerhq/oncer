@@ -12,7 +12,7 @@ cases go to a person
 Works with any API or MCP server, and with browser agents.
 
 [oncer.dev](https://oncer.dev) · [Docs](https://docs.oncer.dev) ·
-[Benchmark](docs/benchmark.md)
+[Benchmark](https://docs.oncer.dev/benchmark/)
 
 Oncer is open source (Apache-2.0). Running agents in production and want
 help getting it right? I'd love to talk: [jay@oncer.dev](mailto:jay@oncer.dev)
@@ -37,7 +37,7 @@ search right after a timeout says "not found" for a write that happened, and the
 retry makes the duplicate. Oncer waits until search can see the write, then
 checks. More in [Why checking first isn't enough](https://docs.oncer.dev/check-then-retry/).
 
-![oncer demo: the same timed-out create, three ways](docs/demo.gif)
+![oncer demo: the same timed-out create, three ways](https://docs.oncer.dev/demo.gif)
 
 *`oncer demo`: a CRM saves a contact, then times out. Retrying creates a
 duplicate. Checking first still does: search hasn't caught up, so it says "not
@@ -161,7 +161,7 @@ Real-world numbers come from shadow mode on your own system.
 
 Run it yourself from a checkout with `uv run oncer bench` (about 30 seconds).
 Definitions, the full table, every scenario and what a misconfigured wait does are
-in [docs/benchmark.md](docs/benchmark.md).
+in the [benchmark docs](https://docs.oncer.dev/benchmark/).
 
 ## Limits
 
@@ -174,7 +174,7 @@ in [docs/benchmark.md](docs/benchmark.md).
   or clearly didn't aren't slowed, apart from one read before acting.
 - **The result depends on configuration:** a search wait shorter than the
   system's delay lets duplicates through (see the
-  [benchmark](docs/benchmark.md#what-happens-if-oncer-is-misconfigured)).
+  [benchmark](https://docs.oncer.dev/benchmark/#what-happens-if-oncer-is-misconfigured)).
 - **Late commits.** If the system commits a write after Oncer's wait has ended,
   the probe can miss it and the retry makes a duplicate. Set `visibility_delay`
   to cover how long writes can take to land, and where the API accepts an
