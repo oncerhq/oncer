@@ -13,6 +13,10 @@ class FakeClock:
     def now(self) -> datetime:
         return self.current
 
+    def monotonic(self) -> float:
+        # Moves only on sleep: a test can step `current` like a wall clock.
+        return sum(self.slept)
+
     async def sleep(self, seconds: float) -> None:
         self.slept.append(seconds)
         self.current += timedelta(seconds=seconds)

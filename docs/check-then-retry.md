@@ -9,7 +9,7 @@ after a delay: an index refresh, a read replica, a cache, a nightly sync. A sear
 right after a timeout says "not found" for a write that happened, the retry
 creates a second record, and both show up a moment later.
 `oncer demo --check-then-retry` shows exactly this. Oncer waits
-`visibility_delay` from the attempt before it trusts "not found".
+`visibility_delay` after the call ends before it trusts "not found".
 
 **2. Two agents check at the same time.** Both search, both find nothing, both
 create. Checking doesn't stop a race; a lease does. Oncer holds one per action, so

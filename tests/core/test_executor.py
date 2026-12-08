@@ -262,13 +262,59 @@ async def test_unclear_error_then_probe_found_commits_after_visibility_delay(
     assert row.evidence is not None
 
 
-async def test_no_sleep_when_visibility_delay_already_passed(
-    store: SqliteStore,
+async def test_the_wait_starts_when_the_call_ends(
+    store: SqliteStore, clock: FakeClock
 ) -> None:
-    clock = FakeClock(offset_seconds=60)
+    async def slow_then_time_out(ctx: Context) -> object:
+        await clock.sleep(3.0)  # the write may land at any point in these 3s
+        raise TimeoutError()
+
     probe = Probe(ProbeResult.not_found(), ProbeResult.found("c_9"))
-    await run(store, clock, Recorder(TimeoutError()), spec(probe=probe))
-    assert clock.slept == []
+    result = await run(store, clock, slow_then_time_out, spec(probe=probe))
+    assert result.status is Status.COMMITTED
+    assert clock.slept == [3.0, pytest.approx(5.0)]
+
+
+async def test_a_wall_clock_step_during_the_call_does_not_shorten_the_wait(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    async def save_then_time_out(ctx: Context) -> object:
+        clock.current += timedelta(seconds=60)  # e.g. NTP steps the clock
+        raise TimeoutError()
+
+    probe = Probe(ProbeResult.not_found(), ProbeResult.found("c_9"))
+    result = await run(store, clock, save_then_time_out, spec(probe=probe))
+    assert result.status is Status.COMMITTED
+    assert clock.slept == [pytest.approx(5.0)]
+
+
+async def unknown_from_an_earlier_process(store: SqliteStore) -> None:
+    """Leave the action UNKNOWN: the probe after its timeout couldn't run."""
+    probe = Probe(ProbeResult.not_found(), ConnectionError("down"))
+    result = await run(store, FakeClock(), Recorder(TimeoutError()), spec(probe=probe))
+    assert result.status is Status.UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "offset_seconds",
+    [86_400, -86_400, -3_600],
+    ids=[
+        "stored-time-a-day-ago",
+        "stored-time-a-day-ahead",
+        "stored-time-an-hour-ahead",
+    ],
+)
+async def test_a_resumed_action_waits_the_full_delay_from_resume(
+    store: SqliteStore, offset_seconds: float
+) -> None:
+    await unknown_from_an_earlier_process(store)
+    resumed = FakeClock(offset_seconds=offset_seconds)
+    probe = Probe(ProbeResult.found("c_9"))
+    execute = Recorder()
+    result = await run(store, resumed, execute, spec(probe=probe))
+    assert result.status is Status.COMMITTED
+    assert execute.calls == 0
+    assert resumed.slept == [5.0]
 
 
 async def test_probe_not_found_retries_once_then_commits(

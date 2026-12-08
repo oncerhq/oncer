@@ -89,8 +89,8 @@ SCENARIOS: tuple[Scenario, ...] = (
         "drop_response",
         # The misconfigured row's system, with the wait set right: the probe runs a
         # full timeout after the record turns visible.
-        crm_visibility=6.0,
-        oncer_visibility=7.0,
+        crm_visibility=8.0,
+        oncer_visibility=9.0,
         configuration_check=True,
         shares_faults_with="visibility_delay_short",
     ),
@@ -99,10 +99,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         "Misconfigured: search wait shorter than the system's delay",
         "fault",
         "drop_response",
-        # Past Oncer's last probe (1.5 timeouts) by 1.5 timeouts, so every probe
-        # misses even when each late step adds up: nearer, the outcome depends on
-        # how busy the machine is.
-        crm_visibility=6.0,
+        # Oncer waits from the end of each call, so with every call timing out its
+        # last probe runs 6 timeouts in (three calls, each a timeout plus the wait).
+        # The record turns visible 2 timeouts after that, so every probe misses
+        # even when each late step adds up: nearer, the outcome depends on how busy
+        # the machine is.
+        crm_visibility=8.0,
         oncer_visibility=1.0,
         misconfigured=True,
     ),
