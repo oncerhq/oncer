@@ -45,6 +45,9 @@ class Executor(Generic[T]):
     execute: ExecuteFunction[T]
     # Set once the lease is held; every status write is fenced with it.
     _owner: str | None = field(default=None, init=False)
+    # When this process's last call out ended, on the monotonic clock. In memory
+    # only: monotonic readings mean nothing in another process.
+    _attempt_ended: float | None = field(default=None, init=False)
 
     async def run(self) -> OncerResult[T]:
         """Run the action at most once and report what really happened."""
@@ -133,6 +136,8 @@ class Executor(Generic[T]):
         try:
             value = await self.execute(await self._context(row))
         except BaseException as error:
+            # The write may have landed at any point during the call: wait from its end.
+            self._attempt_ended = self.clock.monotonic()
             return await self._after_error(row, error, retries_left)
         return await self._after_success(row, value)
 
@@ -243,14 +248,20 @@ class Executor(Generic[T]):
         )
 
     async def _wait_for_visibility(self, row: ActionRow) -> None:
-        """Don't trust not_found until visibility_delay has passed since the attempt."""
-        last_attempt = await self._last_attempt_at(row)
-        if last_attempt is None:
-            return
-        elapsed = (self.clock.now() - last_attempt).total_seconds()
-        remaining = self.spec.visibility_delay - elapsed
-        if remaining > 0:
-            await self.clock.sleep(remaining)
+        """Don't trust not_found until visibility_delay has passed since the call ended.
+
+        Timed on the monotonic clock, so a step in the wall clock can't shorten it.
+        An action resumed from the ledger (a restart, another worker) has no reading
+        from this process, so it waits the full delay: the stored wall-clock time
+        is for display only.
+        """
+        if row.attempts == 0:
+            return  # never called out: there is no write to wait for
+        delay = self.spec.visibility_delay
+        if self._attempt_ended is not None:
+            delay -= self.clock.monotonic() - self._attempt_ended
+        if delay > 0:
+            await self.clock.sleep(delay)
 
     async def _last_attempt_at(self, row: ActionRow) -> datetime | None:
         events = await self.store.events(row.action_id)

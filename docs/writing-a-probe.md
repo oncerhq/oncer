@@ -20,8 +20,8 @@ indexes, read replicas, caches, batch jobs. A probe that runs too early sees
 nothing and says `not_found` for a write that happened, and the retry creates
 the duplicate Oncer exists to stop.
 
-So after an unclear outcome, Oncer waits `visibility_delay` seconds from the start
-of the attempt before trusting `not_found`. The default is 5 seconds. Set it to
+So after an unclear outcome, Oncer waits `visibility_delay` seconds after the call
+ends (the write may land at any moment while it runs) before trusting `not_found`. The default is 5 seconds. Set it to
 at least the longest delay you see in the real system. If you don't know it, run
 [shadow mode](shadow-mode.md) first to check whether your wait is long enough
 (its timelines [bound the delay](shadow-mode.md#bounding-the-visibility-delay)),

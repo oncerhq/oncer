@@ -75,7 +75,7 @@ by the action's business keys and returns one of:
 
 Oncer runs the probe before the first call (so a write made by an earlier,
 forgotten run isn't repeated) and after any unclear outcome. After an unclear
-outcome it first waits `visibility_delay` seconds from the attempt (default 5),
+outcome it first waits `visibility_delay` seconds after the call ends (default 5),
 because many systems take a moment to show a new record in search. Only a
 `not_found` after that wait allows a retry, up to `auto_retry_after_not_found`
 more attempts (default 2).
