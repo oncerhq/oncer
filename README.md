@@ -163,25 +163,29 @@ Never a bare "success". Each result carries a status and a message for the model
 
 ## Benchmark
 
-**On timeouts, lost replies and crashes, naive retries created 101 duplicates;
-Oncer 0. Counting repeated calls and races too: 601 vs 0.** 8 scenarios × 100 runs, 20% of calls faulted, against a demo CRM that
-accepts duplicates.
+**On timeouts, lost replies and crashes, naive retries created 101 duplicates,
+check-then-retry 14 and Oncer 0. Counting repeated calls and races too: 601,
+192–277 and 0.** 8 scenarios × 100 runs, 20% of calls faulted, against a demo CRM
+that accepts duplicates. Check-then-retry is the naive loop plus a search by email
+after each failure, and before calling where the job may already have run.
 
-| Scenario | Naive: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
-|:---|---:|---:|
-| Agent repeats the call after success | 100 / 0 | 0 / 0 / 0 |
-| 5 agents race on one action | 400 / 0 | 0 / 0 / 0 |
-| Response lost after save | 24 / 0 | 0 / 0 / 0 |
-| Error returned after save | 22 / 0 | 0 / 0 / 0 |
-| Save slower than timeout | 30 / 0 | 0 / 0 / 0 |
-| Request lost before save | 0 / 1 | 0 / 1 / 0 |
-| Crash mid-call, then restart | 9 / 0 | 0 / 0 / 0 |
-| Search lags behind saves | 16 / 0 | 0 / 0 / 0 |
+| Scenario | Naive: duplicates / lost | Check then retry: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
+|:---|---:|---:|---:|
+| Agent repeats the call after success | 100 / 0 | 0 / 0 | 0 / 0 / 0 |
+| 5 agents race on one action | 400 / 0 | 178–263 / 0 | 0 / 0 / 0 |
+| Response lost after save | 24 / 0 | 0 / 0 | 0 / 0 / 0 |
+| Error returned after save | 22 / 0 | 0 / 0 | 0 / 0 / 0 |
+| Save slower than timeout | 30 / 0 | 0 / 0 | 0 / 0 / 0 |
+| Request lost before save | 0 / 1 | 0 / 1 | 0 / 1 / 0 |
+| Crash mid-call, then restart | 9 / 0 | 0 / 0 | 0 / 0 / 0 |
+| Search lags behind saves | 16 / 0 | 14 / 0 | 0 / 0 / 0 |
 
-The CRM is simulated, with injected faults, so the result is reproducible.
-Real-world numbers come from shadow mode on your own system.
+The CRM is simulated, with injected faults, so the result is reproducible. The
+race has no injected faults, so check-then-retry's count there depends on timing:
+178–263 is the range over five runs with seed 1. Real-world numbers come from
+shadow mode on your own system.
 
-Run it yourself from a checkout with `uv run oncer bench` (about 30 seconds).
+Run it yourself from a checkout with `uv run oncer bench` (about a minute).
 Definitions, the full table, every scenario and what a misconfigured wait does are
 in the [benchmark docs](https://docs.oncer.dev/benchmark/).
 

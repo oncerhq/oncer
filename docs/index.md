@@ -26,8 +26,8 @@ oncer demo
 - [Shadow mode](shadow-mode.md): see what Oncer would catch before it changes
   anything.
 - [Benchmark](benchmark.md): on timeouts, lost replies and crashes, naive
-  retries created 101 duplicates; Oncer 0. Counting repeated calls and races
-  too: 601 vs 0.
+  retries created 101 duplicates, check-then-retry 14 and Oncer 0. Counting
+  repeated calls and races too: 601, 192–277 and 0.
 - [Limits and FAQ](limits-faq.md): what Oncer can't do.
 
 Oncer is open source (Apache-2.0). The code is on
