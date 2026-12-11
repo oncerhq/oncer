@@ -6,12 +6,23 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from apps.bench.plan import Scenario
-from apps.bench.runners import NAIVE_ATTEMPTS, Runner, RunOutcome
+from apps.bench.runners import NAIVE_ATTEMPTS, RUNNERS, Runner, RunOutcome
 from oncer.core.spec import ActionSpec
 
 ONCER_ATTEMPTS = 1 + ActionSpec.auto_retry_after_not_found
 
-RUNNER_LABELS: dict[Runner, str] = {"naive": "Naive retry", "oncer": "Oncer"}
+RUNNER_LABELS: dict[Runner, str] = {
+    "naive": "Naive retry",
+    "check_then_retry": "Check then retry",
+    "oncer": "Oncer",
+}
+SHORT_LABELS: dict[Runner, str] = {
+    "naive": "Naive",
+    "check_then_retry": "Check then retry",
+    "oncer": "Oncer",
+}
+SAVING_FAULTS = frozenset({"drop_response", "error_after_commit", "slow_save"})
+"""Faults that save the record before the call fails, so a retry can duplicate it."""
 COLUMNS = (
     "Scenario",
     "Runner",
@@ -54,6 +65,9 @@ class Metrics:
     told_in_progress: int | None
     unplanned_timeouts: int = 0
     """Timeouts of calls with no timing fault injected; must be 0 to publish."""
+    duplicable_faults: int = 0
+    """Faults that saved a record before the call failed: each could cause one
+    duplicate. The denominator of the duplicate rate."""
 
 
 @dataclass(frozen=True)
@@ -73,6 +87,13 @@ def is_wrong_report(outcome: RunOutcome) -> bool:
     if outcome.reported == "failed":
         return outcome.records > 0
     return False
+
+
+def can_duplicate(fault: str) -> bool:
+    """Whether an injected fault (as RunOutcome.faults names it) saved a record
+    before the call failed: a lost response or error after the save, a slow save,
+    or a crash after the save."""
+    return fault.split(" ", 1)[0] in SAVING_FAULTS or fault == "crash after_save"
 
 
 def summarize(runner: Runner, outcomes: Sequence[RunOutcome]) -> Metrics:
@@ -98,6 +119,9 @@ def summarize(runner: Runner, outcomes: Sequence[RunOutcome]) -> Metrics:
             sum(outcome.told_in_progress for outcome in outcomes) if oncer else None
         ),
         unplanned_timeouts=sum(outcome.unplanned_timeouts for outcome in outcomes),
+        duplicable_faults=sum(
+            can_duplicate(fault) for outcome in outcomes for fault in outcome.faults
+        ),
     )
 
 
@@ -190,14 +214,18 @@ def summary(rows: Sequence[Row], runs: int, fault_rate: float) -> str:
     scope = f"{_plural(scenarios, 'scenario')} × {_plural(runs, 'run')}"
     scope += f" ({fault_rate:.0%} of calls faulted"
     scope += ", excluding the misconfiguration check)" if excluded else ")"
+
+    def counts(runner: Runner) -> str:
+        return (
+            f"{_plural(total(runner, 'duplicates'), 'duplicate')}, "
+            f"{_plural(total(runner, 'lost'), 'lost action')} and "
+            f"{_plural(total(runner, 'wrong_reports'), 'wrong report')}"
+        )
+
     return (
-        f"Across {scope}: naive retries created "
-        f"{_plural(total('naive', 'duplicates'), 'duplicate')}, "
-        f"{_plural(total('naive', 'lost'), 'lost action')} and "
-        f"{_plural(total('naive', 'wrong_reports'), 'wrong report')}; Oncer created "
-        f"{_plural(total('oncer', 'duplicates'), 'duplicate')}, "
-        f"{_plural(total('oncer', 'lost'), 'lost action')} and "
-        f"{_plural(total('oncer', 'wrong_reports'), 'wrong report')}, and flagged "
+        f"Across {scope}: naive retries created {counts('naive')}; "
+        f"check-then-retry created {counts('check_then_retry')}; "
+        f"Oncer created {counts('oncer')}, and flagged "
         f"{_plural(total('oncer', 'left_unknown'), 'outcome')} for a human."
     )
 
@@ -212,7 +240,7 @@ MISCONFIGURATION_TEXT = (
 
 
 def compact_table(rows: Sequence[Row]) -> str:
-    """The README table: the headline scenarios, naive and Oncer side by side."""
+    """The README table: the headline scenarios, the runners side by side."""
     return _side_by_side([row for row in rows if row.scenario.headline], "Scenario")
 
 
@@ -223,22 +251,65 @@ def misconfiguration_table(rows: Sequence[Row]) -> str:
 
 
 def _side_by_side(rows: Sequence[Row], first_column: str) -> str:
+    header = [first_column]
+    for runner in RUNNERS:
+        extra = " / flagged for a human" if runner == "oncer" else ""
+        header.append(f"{SHORT_LABELS[runner]}: duplicates / lost{extra}")
     lines = [
-        f"| {first_column} | Naive: duplicates / lost "
-        "| Oncer: duplicates / lost / flagged for a human |",
-        "|:---|---:|---:|",
+        "| " + " | ".join(header) + " |",
+        "|:---|" + "---:|" * len(RUNNERS),
     ]
     by_runner = {(row.scenario.name, row.runner): row.metrics for row in rows}
     labels = {row.scenario.name: row.scenario.label for row in rows}
     for name, label in labels.items():
-        naive, oncer = by_runner.get((name, "naive")), by_runner.get((name, "oncer"))
-        naive_cell = f"{naive.duplicates} / {naive.lost}" if naive else _NOT_APPLICABLE
-        oncer_cell = (
-            f"{oncer.duplicates} / {oncer.lost} / {oncer.left_unknown}"
-            if oncer
-            else _NOT_APPLICABLE
-        )
-        lines.append(f"| {label} | {naive_cell} | {oncer_cell} |")
+        cells = [label]
+        for runner in RUNNERS:
+            metrics = by_runner.get((name, runner))
+            if metrics is None:
+                cells.append(_NOT_APPLICABLE)
+            elif runner == "oncer":
+                cells.append(
+                    f"{metrics.duplicates} / {metrics.lost} / {metrics.left_unknown}"
+                )
+            else:
+                cells.append(f"{metrics.duplicates} / {metrics.lost}")
+        lines.append("| " + " | ".join(cells) + " |")
+    return "\n".join(lines) + "\n"
+
+
+RATES_HEADING = "Duplicate rates"
+RATES_TEXT = (
+    "For each scenario with injected faults: duplicates, of the faults that saved a"
+    " record before the call failed (so a retry could duplicate it). Each runner"
+    " makes its own number of calls, so each meets its own number of such faults."
+)
+
+
+def duplicate_rate(metrics: Metrics) -> str:
+    """ "X of Y (Z%)": duplicates of the faults that could have caused one."""
+    if not metrics.duplicable_faults:
+        return _NOT_APPLICABLE
+    share = metrics.duplicates / metrics.duplicable_faults
+    return f"{metrics.duplicates} of {metrics.duplicable_faults} ({share:.0%})"
+
+
+def rates_table(rows: Sequence[Row]) -> str:
+    """Duplicate rates per fault scenario, the runners side by side."""
+    faulted = [row for row in rows if row.scenario.kind in ("fault", "crash")]
+    if not faulted:
+        return ""
+    lines = [
+        "| Scenario | " + " | ".join(RUNNER_LABELS[r] for r in RUNNERS) + " |",
+        "|:---|" + "---:|" * len(RUNNERS),
+    ]
+    by_runner = {(row.scenario.name, row.runner): row.metrics for row in faulted}
+    labels = {row.scenario.name: row.scenario.label for row in faulted}
+    for name, label in labels.items():
+        cells = [label]
+        for runner in RUNNERS:
+            metrics = by_runner.get((name, runner))
+            cells.append(duplicate_rate(metrics) if metrics else _NOT_APPLICABLE)
+        lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 
 
@@ -299,6 +370,7 @@ def results_markdown(
             "",
             compact_table(rows),
             *_misconfiguration_section(rows),
+            *_rates_section(rows),
             "## Full table (for docs/benchmark.md)",
             "",
             full_table(rows),
@@ -311,6 +383,13 @@ def _misconfiguration_section(rows: Sequence[Row]) -> list[str]:
     if not table:
         return []
     return [f"## {MISCONFIGURATION_HEADING}", "", MISCONFIGURATION_TEXT, "", table]
+
+
+def _rates_section(rows: Sequence[Row]) -> list[str]:
+    table = rates_table(rows)
+    if not table:
+        return []
+    return [f"## {RATES_HEADING}", "", RATES_TEXT, "", table]
 
 
 # Any: JSON values are heterogeneous by nature; this dict is only ever serialised.
@@ -328,6 +407,7 @@ def results_json(
                 "label": row.scenario.label,
                 "runner": row.runner,
                 "metrics": asdict(row.metrics),
+                "duplicate_rate": duplicate_rate(row.metrics),
                 "runs": [asdict(outcome) for outcome in row.outcomes],
             }
             for row in rows

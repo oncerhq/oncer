@@ -1,4 +1,4 @@
-"""Run the benchmark: start the demo CRM, run every scenario with both runners."""
+"""Run the benchmark: start the demo CRM, run every scenario with every runner."""
 
 import platform
 import shutil
@@ -72,7 +72,8 @@ class BenchSettings:
 
 
 async def run_bench(settings: BenchSettings) -> list[Row]:
-    """Every selected scenario with the naive runner, then with Oncer."""
+    """Every selected scenario with each runner in turn: naive, check-then-retry,
+    Oncer."""
     ledger_dir = settings.out / "ledgers"
     shutil.rmtree(ledger_dir, ignore_errors=True)
     ledger_dir.mkdir(parents=True)

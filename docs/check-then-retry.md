@@ -31,6 +31,9 @@ the check leaves nothing behind to say a write was in progress. Oncer records th
 intent before the call, so the next run knows to check.
 
 `oncer demo --check-then-retry` shows case 1 in a few seconds. The
-[benchmark](benchmark.md) has no check-then-retry runner; its "Search lags behind
-saves" row shows what search lag does to naive retries (16 duplicates in 100
-runs) and to Oncer (none).
+[benchmark](benchmark.md#results) runs check-then-retry beside naive retries and
+Oncer. Where search shows a new record at once, it created no duplicates. When
+search lags behind saves, it duplicated 14 of 16 (88%) of the writes that could
+have been duplicated, against Oncer's 0 of 14; with five agents racing, it created
+178–263 duplicates in 100 runs, depending on timing, against Oncer's 0
+([duplicate rates](benchmark.md#duplicate-rates)).

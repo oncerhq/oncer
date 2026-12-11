@@ -57,6 +57,29 @@ async def test_with_every_call_faulted(tmp_path: Path) -> None:
     assert rows["repeat_call", "naive"].metrics.duplicates == RUNS
     assert rows["race", "naive"].metrics.duplicates >= 4 * RUNS
 
+    # Check then retry: with no search lag, the check after the first timeout finds
+    # the record, so there is no retry and no duplicate.
+    def checked(scenario: str) -> Row:
+        return rows[scenario, "check_then_retry"]
+
+    for fault in ("drop_response", "error_after_commit", "slow_save"):
+        metrics = checked(fault).metrics
+        assert (metrics.effects, metrics.duplicates, metrics.wrong_reports) == (
+            RUNS,
+            0,
+            0,
+        ), fault
+    assert checked("drop_before_save").metrics.lost == RUNS
+    assert checked("repeat_call").metrics.duplicates == 0  # checked before the repeat
+    assert checked("crash").metrics.duplicates == 0  # checked after the restart
+    assert checked("crash").metrics.faults == RUNS
+    # Search lags: the check right after the first timeout misses the record.
+    assert checked("visibility_delay").metrics.duplicates >= RUNS
+    # Lagging far behind, every check misses: three records, reported as failed.
+    misconfigured = checked("visibility_delay_short").metrics
+    assert (misconfigured.effects, misconfigured.wrong_reports) == (3 * RUNS, RUNS)
+    assert all(row.metrics.unplanned_timeouts == 0 for row in rows.values())
+
     for (scenario, runner), row in rows.items():
         if runner != "oncer":
             continue
@@ -108,7 +131,9 @@ def test_cli_prints_and_writes_results(
     out = tmp_path / "out"
     cli.main(["--runs", "1", "--scenario", "repeat_call", "--out", str(out)])
     printed = capsys.readouterr().out
-    assert printed.startswith("Naive retry vs Oncer: 1 runs per row")
+    assert printed.startswith(
+        "Naive retry vs check then retry vs Oncer: 1 runs per row"
+    )
     assert "Agent repeats the call after success" in printed
     markdown = (out / "results.md").read_text()
     assert "`uv run python -m apps.bench --runs 1 --scenario repeat_call --out " in (
@@ -139,7 +164,7 @@ async def eventually(check: Callable[[], Awaitable[bool]]) -> None:
     raise AssertionError("never happened")
 
 
-@pytest.mark.parametrize("runner", ["naive", "oncer"])
+@pytest.mark.parametrize("runner", ["naive", "check_then_retry", "oncer"])
 async def test_the_crash_worker_hangs_at_its_crash_point(
     crm: str,
     tmp_path: Path,
@@ -191,6 +216,7 @@ async def test_the_browser_driver_runs_the_same_scenarios(tmp_path: Path) -> Non
         skip_if_chromium_missing(error)
         raise
     assert rows["drop_response", "naive"].metrics.duplicates == 2
+    assert rows["drop_response", "check_then_retry"].metrics.duplicates == 0
     assert rows["drop_response", "oncer"].metrics.duplicates == 0
     assert rows["drop_response", "oncer"].metrics.resolved_by_probe == 1
     assert rows["crash", "oncer"].metrics.duplicates == 0
