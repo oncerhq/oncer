@@ -1,62 +1,47 @@
 # Oncer
 
+[![CI](https://github.com/oncerhq/oncer/actions/workflows/ci.yml/badge.svg)](https://github.com/oncerhq/oncer/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/oncer)](https://pypi.org/project/oncer/)
+[![Python](https://img.shields.io/badge/python-3.11%2B-blue)](https://pypi.org/project/oncer/)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 **Agents guess. Oncer checks.**
 
-Reliable writes for AI agents that act on real systems. When a call
-errors, times out or hangs, Oncer finds out whether the write actually
-happened before anything is retried.
+Oncer keeps a record of every write your agent makes to an outside system, and
+checks whether it really landed before anything is retried. It's a Python library
+and an MCP proxy, and works with any API, any MCP server and browser agents.
 
-Recorded before it runs · Checked against the real system · Unclear
-cases go to a person
-
-Works with any API or MCP server, and with browser agents.
-
-[oncer.dev](https://oncer.dev) · [Docs](https://docs.oncer.dev) ·
-[Benchmark](https://docs.oncer.dev/benchmark/)
-
-Oncer is open source (Apache-2.0). Running agents in production and want
-help getting it right? I'd love to talk: [jay@oncer.dev](mailto:jay@oncer.dev)
-
-## The problem
-
-Your agent's save errored, timed out or hung. Did it happen? An unclear result
-means "can't tell yet", not "it didn't".
-
-- **Phantom failure:** it happened, but the agent thinks it didn't. It
-  retries, and now there are two records, two emails, two orders.
-- **Phantom success:** the agent says "done", but it didn't happen.
-
-Idempotency keys help where the system supports them. Most systems agents write
-into don't, and an agent's retry often arrives with a new key.
-
-## Checking first isn't enough
-
-The usual fix is to search before retrying. But many systems show a new record
-in search only after a delay (an index refresh, a read replica, a cache), so a
-search right after a timeout says "not found" for a write that happened, and the
-retry makes the duplicate. Oncer waits until search can see the write, then
-checks. More in [Why checking first isn't enough](https://docs.oncer.dev/check-then-retry/).
+[Docs](https://docs.oncer.dev) · [Quickstart](https://docs.oncer.dev/quickstart/) ·
+[Benchmark](https://docs.oncer.dev/benchmark/) · [oncer.dev](https://oncer.dev)
 
 ![oncer demo: the same timed-out create, three ways](https://docs.oncer.dev/demo.gif)
 
-*`oncer demo`: a CRM saves a contact, then times out. Retrying creates a
-duplicate. Checking first still does: search hasn't caught up, so it says "not
-found". Oncer can't tell yet, so it doesn't retry: it waits until search can see
-the record, checks, finds it. It happened, and there's one record.*
+*`oncer demo`: a CRM saves a contact, then times out. A plain retry creates a
+duplicate, and so does checking first, because search hasn't caught up yet.
+Oncer waits until search can see the record, finds it, and doesn't retry.*
+
+## Why
+
+When an agent's call errors, times out or hangs, you don't know if the write
+happened. Retry, and you might create a second order. Don't, and the agent might
+tell the user it's done when nothing was saved.
+
+Idempotency keys help where a system supports them, but most systems agents write
+to don't, and agents often send a new key when they retry. Checking before
+retrying fixes the simple cases, but search often lags behind saves, and agents
+running in parallel all check, find nothing and all write.
+[Why checking first isn't enough](https://docs.oncer.dev/check-then-retry/)
 
 ## Quickstart
 
 ```bash
-pip install oncer  # requires Python 3.11+
-oncer demo        # a few seconds, offline
+pip install oncer   # Python 3.11+
+oncer demo          # runs offline in a few seconds
 ```
 
-If pip says `from versions: none`, it found no release for your Python:
-check that `python --version` is 3.11 or newer, and upgrade pip
-(`python -m pip install -U pip`).
-
-Wrap a function: say which arguments identify the write (`keys`) and how to look
-for it in the real system (`probe`). This runs as it is, against the demo's CRM:
+Wrap the function that writes. Tell Oncer which arguments identify the write
+(`keys`) and how to look it up in the real system (`probe`). This runs as is,
+against the demo CRM:
 
 ```python
 import asyncio
@@ -91,46 +76,26 @@ print(result.status, result.external_ref)  # COMMITTED c_1
 print(result.agent_message)
 ```
 
-Then `oncer timeline last` shows what happened, step by step.
+Then `oncer timeline last` shows each step.
 
-No code to change? Put the MCP proxy in front of your MCP server:
+Using MCP? Put the proxy in front of your server. No code changes:
 
 ```bash
-claude mcp add crm -e CRM_TOKEN=your-token -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
+claude mcp add crm -- uvx --from "oncer[mcp]" oncer mcp-proxy --config /absolute/path/to/oncer-mcp.toml
 ```
 
-MCP clients start the proxy with a minimal environment, so pass the secrets your
-config reads (here `${CRM_TOKEN}`) with `-e`, or in Claude Desktop with an `env`
-block:
+The [MCP proxy docs](https://docs.oncer.dev/mcp-proxy/) cover marking write tools,
+probes and passing secrets.
 
-```json
-{
-  "mcpServers": {
-    "crm": {
-      "command": "uvx",
-      "args": ["--from", "oncer[mcp]", "oncer", "mcp-proxy",
-               "--config", "/absolute/path/to/oncer-mcp.toml"],
-      "env": { "CRM_TOKEN": "your-token" }
-    }
-  }
-}
-```
+## Safe to try
 
-The [config reference](https://docs.oncer.dev/mcp-proxy/) shows how to mark write
-tools and their probes.
+- **Shadow mode** records every write and reports what Oncer would have done,
+  without changing any call. `oncer shadow-report` shows what it would have caught.
+- **Your data stays with you.** The ledger is SQLite or a Postgres database you run.
+- **Easy to take out.** It's one decorator, or one line in your MCP config.
+- **Apache-2.0.** Everything here works in the open-source version.
 
-Start in shadow mode to see how often this is already happening: Oncer only
-records, and `oncer shadow-report` shows what it would have caught.
-
-## How Oncer finds out
-
-Oncer puts a write-ahead intent record in front of every external write, keyed
-by a deterministic ID derived from business data, never from the request or the
-model. A lease with fencing tokens keeps one worker on an action at a time. An
-ambiguous outcome is held as `UNKNOWN` and settled by a probe against the system
-of record, run only after its read-visibility window has passed, so a stale "not
-found" is never trusted. What a probe can't settle is escalated to a person, not
-retried.
+## How it works
 
 ```
 record intent ──▶ call the system ──▶ clear answer ──▶ COMMITTED or FAILED
@@ -143,100 +108,55 @@ record intent ──▶ call the system ──▶ clear answer ──▶ COMMITT
                                                        └── unsure ────▶ UNKNOWN, needs a person
 ```
 
-- **Intent first.** Every write is recorded in a ledger (SQLite or Postgres)
-  before the call, so a crash at any point leaves a record to recover.
-- **IDs from business keys.** The action ID comes from keys you declare (an email,
-  an order number), never from model output. A repeat finds the same row and
-  doesn't call the system again.
-- **Check before acting, one worker at a time.** The probe runs before the first
-  call, and a lease stops two workers or agents from running one action at once.
-- **An unclear result is "can't tell yet".** Oncer waits for the system's search to catch
-  up, then probes. It retries only after the probe confirms nothing was saved.
+- **Intent first.** Every write is recorded before the call, so a crash at any
+  point leaves something to recover from.
+- **IDs from business data.** The action ID comes from keys you declare, like an
+  email or an order number, never from the model. A repeated call finds the same
+  action instead of writing again.
+- **One worker at a time.** A lease stops two workers or agents from running the
+  same action at once.
+- **A timeout means "can't tell yet".** Oncer waits for search to catch up, then
+  probes, and only retries if nothing was saved. Anything it can't settle goes to
+  a person with `oncer resolve`.
 
-## What the agent is told
-
-Never a bare "success". Each result carries a status and a message for the model:
-
-- **It happened** (`COMMITTED`): "The action completed. You may confirm it to the user."
-- **It didn't** (`FAILED`): "The action did not happen. You may retry or tell the user it failed."
-- **Can't tell yet** (`UNKNOWN`): "Do not call this tool again. Tell the user the result is being verified."
+The agent never gets a bare "success". Each result comes back as `COMMITTED`,
+`FAILED` or `UNKNOWN`, with a message that tells the model what it can say to the
+user.
 
 ## Benchmark
 
-**On timeouts, lost replies and crashes, naive retries created 101 duplicates,
-check-then-retry 14 and Oncer 0. Counting repeated calls and races too: 601,
-192–277 and 0.** 8 scenarios × 100 runs, 20% of calls faulted, against a demo CRM
-that accepts duplicates. Check-then-retry is the naive loop plus a search by email
-after each failure, and before calling where the job may already have run.
+With plain retries, 98% of faults after a save became duplicates (85 of 87).
+Checking first fixed those, but still duplicated 88% of the time when search
+lagged, and created 178–263 duplicates when five agents raced. Oncer created none.
 
-| Scenario | Naive: duplicates / lost | Check then retry: duplicates / lost | Oncer: duplicates / lost / flagged for a human |
-|:---|---:|---:|---:|
-| Agent repeats the call after success | 100 / 0 | 0 / 0 | 0 / 0 / 0 |
-| 5 agents race on one action | 400 / 0 | 178–263 / 0 | 0 / 0 / 0 |
-| Response lost after save | 24 / 0 | 0 / 0 | 0 / 0 / 0 |
-| Error returned after save | 22 / 0 | 0 / 0 | 0 / 0 / 0 |
-| Save slower than timeout | 30 / 0 | 0 / 0 | 0 / 0 / 0 |
-| Request lost before save | 0 / 1 | 0 / 1 | 0 / 1 / 0 |
-| Crash mid-call, then restart | 9 / 0 | 0 / 0 | 0 / 0 / 0 |
-| Search lags behind saves | 16 / 0 | 14 / 0 | 0 / 0 / 0 |
-
-The CRM is simulated, with injected faults, so the result is reproducible. The
-race has no injected faults, so check-then-retry's count there depends on timing:
-178–263 is the range over five runs with seed 1. Real-world numbers come from
-shadow mode on your own system.
-
-Run it yourself from a checkout with `uv run oncer bench` (about a minute).
-Definitions, the full table, every scenario and what a misconfigured wait does are
-in the [benchmark docs](https://docs.oncer.dev/benchmark/).
+This is a simulated CRM with injected faults, 100 runs per scenario. Run it
+yourself with `uv run oncer bench`, or see the
+[full results](https://docs.oncer.dev/benchmark/).
 
 ## Limits
 
-- **No duplicates only where a probe can check the real system.** Without a
-  probe, or when it can't tell, Oncer still stops repeats and races by key, but
-  an unclear outcome stays "can't tell yet" (`UNKNOWN`) and needs a person
-  (`oncer resolve`).
-- **The probe adds latency on uncertain writes:** after a timeout Oncer waits
-  `visibility_delay` (5s by default) before probing. Writes that clearly happened
-  or clearly didn't aren't slowed, apart from one read before acting.
-- **The result depends on configuration:** a search wait shorter than the
-  system's delay lets duplicates through (see the
-  [benchmark](https://docs.oncer.dev/benchmark/#what-happens-if-oncer-is-misconfigured)).
-- **Late commits.** If the system commits a write after Oncer's wait has ended,
-  the probe can miss it and the retry makes a duplicate. Set `visibility_delay`
-  to cover how long writes can take to land, and where the API accepts an
-  idempotency key, pass Oncer's stable key (`ctx.action_id`, or `inject_key` in
-  the MCP proxy) so the system recognises the retry.
-- **The benchmark uses the real clock**, so a very busy machine can add timeouts
-  nobody chose; it warns when that happens.
+- Oncer can only prevent duplicates where a probe can check the real system.
+  Without one, it still stops repeated calls and races, but an unclear result
+  stays `UNKNOWN` until a person settles it.
+- After a timeout, Oncer waits `visibility_delay` (5s by default) before probing.
+  Writes with a clear result only add one read before the call.
+- If that wait is shorter than the system's real delay, duplicates get through.
+  Shadow mode is how you check your setting.
 
 More in [Limits and FAQ](https://docs.oncer.dev/limits-faq/).
 
-## How it compares
-
-- **Idempotency keys:** use them where the API has them. Oncer can supply the
-  key: one that stays the same across an agent's retries and restarts.
-- **Agent idempotency libraries:** they store results by key, so a repeated call
-  does nothing. Oncer does that too, and also settles the case where nobody knows
-  whether the write landed.
-- **Durable execution (Temporal, DBOS, Restate):** these make workflows survive
-  crashes and restarts, and leave it to you to know whether a step's external
-  write happened. Oncer is that part, and works alongside them.
-- **Pre-execution guardrails:** these decide whether an action should happen.
-  Oncer finds out whether an approved action did.
-- **Unique constraints:** these work only inside your own database. The write
-  Oncer checks is in someone else's system.
-
 ## Docs
 
-[Quickstart](https://docs.oncer.dev/quickstart/) ·
-[Why checking first isn't enough](https://docs.oncer.dev/check-then-retry/) ·
 [Concepts](https://docs.oncer.dev/concepts/) ·
 [Choosing a key](https://docs.oncer.dev/keys/) ·
 [Writing a probe](https://docs.oncer.dev/writing-a-probe/) ·
 [MCP proxy](https://docs.oncer.dev/mcp-proxy/) ·
-[CLI](https://docs.oncer.dev/cli/) ·
 [Shadow mode](https://docs.oncer.dev/shadow-mode/) ·
+[CLI](https://docs.oncer.dev/cli/) ·
 [Comparison](https://docs.oncer.dev/comparison/)
+
+Running agents in production and want help setting this up? Email
+[jay@oncer.dev](mailto:jay@oncer.dev).
 
 ## License
 
