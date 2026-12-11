@@ -52,7 +52,9 @@ async def work(
             hang = InjectedFaults({"drop_response": "true"}, planned_timeout=True)
             return await driver.create(opportunity, hang)
 
-        if runner == "naive":
+        if runner != "oncer":
+            # Naive or check-then-retry: a fresh job's check finds nothing, so
+            # both die in the same create call.
             await create(opportunity)
         else:
             store = await SqliteStore.open(ledger)

@@ -1,4 +1,5 @@
-"""The two runners, naive and Oncer, and how each runs one scenario."""
+"""The three runners, naive, check-then-retry and Oncer, and how each runs one
+scenario."""
 
 import asyncio
 import sys
@@ -22,8 +23,8 @@ from apps.demo_crm.client import NewOpportunity
 from oncer.core.models import EventType
 from oncer.store import SqliteStore
 
-Runner = Literal["naive", "oncer"]
-RUNNERS: tuple[Runner, ...] = ("naive", "oncer")
+Runner = Literal["naive", "check_then_retry", "oncer"]
+RUNNERS: tuple[Runner, ...] = ("naive", "check_then_retry", "oncer")
 Reported = Literal["success", "failed", "unknown"]
 CreateFunction = Callable[[NewOpportunity], Awaitable[str]]
 
@@ -122,6 +123,8 @@ async def run_scenario(
     try:
         if runner == "naive":
             outcomes = await _each_run(bench, scenario, runner, _naive_run)
+        elif runner == "check_then_retry":
+            outcomes = await _each_run(bench, scenario, runner, _check_then_retry_run)
         else:
             outcomes = await _oncer_runs(bench, scenario)
     finally:
@@ -211,6 +214,92 @@ async def _naive_run(
         # The job runs (again, after a crash): the naive code just calls again.
         outcome.reported = await naive_call(
             driver, opportunity, dict, time_scale=bench.time_scale
+        )
+    return outcome
+
+
+# Check then retry: the naive loop, plus a search by email after each ambiguous
+# failure (and, where the job may already have run, before calling). No ledger, no
+# lease, and no wait for search to catch up with saves.
+
+
+async def _already_saved(driver: Driver, opportunity: NewOpportunity) -> bool:
+    # Any match counts: hand-written code checks "if results:".
+    return (await driver.find(opportunity.email)).kind != "not_found"
+
+
+async def check_then_retry_call(
+    driver: Driver,
+    opportunity: NewOpportunity,
+    faults: Callable[[], Mapping[str, str]],
+    *,
+    check_first: bool = False,
+    time_scale: float = 1.0,
+) -> Reported:
+    """Like `naive_call`, but search by email after each failure worth retrying:
+    "success" if the record is there, else retry. With `check_first`, search
+    before the first call too."""
+    if check_first and await _already_saved(driver, opportunity):
+        return "success"
+    for attempt in range(1, NAIVE_ATTEMPTS + 1):
+        try:
+            await driver.create(opportunity, faults())
+        except driver.call_errors as error:
+            if not driver.worth_retrying(error):
+                return "failed"
+            if await _already_saved(driver, opportunity):
+                return "success"
+            if attempt == NAIVE_ATTEMPTS:
+                return "failed"
+            await asyncio.sleep(NAIVE_BACKOFF_SECONDS * time_scale * 2 ** (attempt - 1))
+        else:
+            return "success"
+    raise AssertionError("unreachable: the last attempt always returns")
+
+
+async def _check_then_retry_run(
+    bench: Bench, scenario: Scenario, run: int, opportunity: NewOpportunity
+) -> RunOutcome:
+    driver = bench.driver
+    scale = bench.time_scale
+    outcome = RunOutcome(run=run, email=opportunity.email, reported="failed")
+    if scenario.kind == "fault":
+        schedule = FaultSchedule(bench, scenario, run)
+        outcome.reported = await check_then_retry_call(
+            driver, opportunity, schedule.next, time_scale=scale
+        )
+        outcome.faults = schedule.injected
+    elif scenario.kind == "repeat":
+        outcome.reported = await check_then_retry_call(
+            driver, opportunity, dict, check_first=True, time_scale=scale
+        )
+        if outcome.reported == "success":
+            outcome.reported = await check_then_retry_call(
+                driver, opportunity, dict, check_first=True, time_scale=scale
+            )
+    elif scenario.kind == "race":
+        overlap = _race_overlap(driver)
+        reports = await asyncio.gather(
+            *(
+                check_then_retry_call(
+                    driver,
+                    opportunity,
+                    lambda: overlap,
+                    check_first=True,
+                    time_scale=scale,
+                )
+                for _ in range(RACING_AGENTS)
+            )
+        )
+        outcome.reported = _most_definite(reports)
+    else:
+        crash = _crash_plan(bench, scenario, run)
+        if crash is not None:
+            await crash_once(bench, "check_then_retry", opportunity, crash, ledger=None)
+            outcome.faults = [f"crash {crash}"]
+        # The job runs (again, after a crash): check first, then call.
+        outcome.reported = await check_then_retry_call(
+            driver, opportunity, dict, check_first=True, time_scale=scale
         )
     return outcome
 

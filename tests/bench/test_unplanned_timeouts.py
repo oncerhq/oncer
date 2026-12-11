@@ -54,10 +54,12 @@ async def test_a_slow_answer_without_a_timing_fault_adds_no_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     slow_first_response(monkeypatch, UNIT * 1.3)  # just past the old timeout
-    [naive, _] = await run_bench(settings(tmp_path))
+    [naive, checked, _] = await run_bench(settings(tmp_path))
     [outcome] = naive.outcomes
     assert outcome.records == 2  # the call and the agent's repeat, nothing more
     assert naive.metrics.duplicates == 1
+    # Check then retry checks before the repeat, so it doesn't repeat the save.
+    assert checked.outcomes[0].records == 1
 
 
 async def test_an_unplanned_timeout_is_reported_not_just_counted(
@@ -86,7 +88,7 @@ async def test_timeouts_in_timing_scenarios_are_the_planned_ones(
     planned = replace(settings(tmp_path), scenarios=("drop_response",), fault_rate=1.0)
     rows = await run_bench(planned)
     assert all(row.metrics.faults for row in rows)
-    assert [row.metrics.unplanned_timeouts for row in rows] == [0, 0]
+    assert [row.metrics.unplanned_timeouts for row in rows] == [0, 0, 0]
     assert warnings(rows) == []
 
 
@@ -108,8 +110,9 @@ async def test_an_unfaulted_call_in_a_timing_scenario_waits_patiently(
 
     monkeypatch.setattr(ApiDriver, "create", slow_first_call_of_each_run)
     rows = await run_bench(replace(settings(tmp_path), scenarios=("drop_response",)))
-    naive, guarded = rows
-    assert [row.metrics.faults for row in rows] == [0, 0]
-    assert [row.metrics.unplanned_timeouts for row in rows] == [0, 0]
+    naive, checked, guarded = rows
+    assert [row.metrics.faults for row in rows] == [0, 0, 0]
+    assert [row.metrics.unplanned_timeouts for row in rows] == [0, 0, 0]
     assert naive.outcomes[0].records == 1  # no timeout, so no retry
+    assert checked.outcomes[0].records == 1
     assert guarded.metrics.resolved_by_probe == 0

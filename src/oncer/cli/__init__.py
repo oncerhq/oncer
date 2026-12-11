@@ -347,8 +347,8 @@ def _parser() -> argparse.ArgumentParser:
     bench = commands.add_parser(
         "bench",
         help="Run the published benchmark (needs a checkout of the repository).",
-        description="Naive retries vs Oncer against the demo CRM; the arguments"
-        " go to python -m apps.bench (try --help after bench).",
+        description="Naive retries, check-then-retry and Oncer against the demo"
+        " CRM; the arguments go to python -m apps.bench (try --help after bench).",
         add_help=False,
     )
     _debug(bench, default=argparse.SUPPRESS)

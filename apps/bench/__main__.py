@@ -1,4 +1,5 @@
-"""`python -m apps.bench`: naive retries vs Oncer against the demo CRM."""
+"""`python -m apps.bench`: naive retries, check-then-retry and Oncer against the
+demo CRM."""
 
 import argparse
 import asyncio
@@ -61,7 +62,7 @@ def main(argv: list[str] | None = None) -> None:
     elapsed = time.monotonic() - started
 
     heading = (
-        f"Naive retry vs Oncer: {settings.runs} runs per row, "
+        f"Naive retry vs check then retry vs Oncer: {settings.runs} runs per row, "
         f"{settings.fault_rate:.0%} of calls faulted, seed {settings.seed}, "
         f"{settings.driver_name} driver"
     )

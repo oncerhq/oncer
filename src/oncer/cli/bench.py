@@ -14,7 +14,8 @@ CLONE_HINT = (
 USAGE = """\
 usage: oncer bench [BENCHMARK OPTIONS]
 
-Run the published benchmark: naive retries vs Oncer against the demo CRM.
+Run the published benchmark: naive retries, check-then-retry and Oncer
+against the demo CRM.
 It runs from a checkout of the repository; there, oncer bench --help lists
 the benchmark's own options."""
 
