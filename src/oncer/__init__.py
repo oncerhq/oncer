@@ -24,7 +24,7 @@ from oncer.core.resolution import resolve
 from oncer.core.results import AgentMessages, OncerResult, ProbeResult
 from oncer.core.status import Status
 
-__version__ = "0.1.0rc2"
+__version__ = "0.1.0"
 
 __all__ = [
     "Action",
