@@ -584,3 +584,8 @@ pre {
   color: var(--oncer-gray-text);
   border-color: var(--oncer-gray);
 }
+
+/* Hide the star and fork counts next to the repo link until there are numbers worth showing. */
+.md-source__facts {
+  display: none;
+}

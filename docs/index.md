@@ -2,14 +2,9 @@
 
 **Agents guess. Oncer checks.**
 
-Reliable writes for AI agents that act on real systems. When a call
-errors, times out or hangs, Oncer finds out whether the write actually
-happened before anything is retried.
-
-Recorded before it runs · Checked against the real system · Unclear
-cases go to a person
-
-Works with any API or MCP server, and with browser agents.
+Oncer keeps a record of every write your agent makes to an outside system, and
+checks whether it really landed before anything is retried. It's a Python library
+and an MCP proxy, and works with any API, any MCP server and browser agents.
 
 ![oncer demo: the same timed-out create, three ways](demo.gif)
 
