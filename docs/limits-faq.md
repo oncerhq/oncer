@@ -2,7 +2,7 @@
 
 ## Limits
 
-- **No duplicates only where a probe can check the real system.** Without a
+- **Duplicates are prevented only where a probe can check the real system.** Without a
   probe, or when the probe can't tell (two matching records, a search that
   errors), Oncer still stops repeats and races by key, but an unclear outcome
   stays "can't tell yet" (`UNKNOWN`) and needs a person. Send-and-forget systems
@@ -21,9 +21,6 @@
   to cover how long writes can take to land, and where the API accepts an
   idempotency key, pass Oncer's stable key (`ctx.action_id`, or `inject_key` in
   the [MCP proxy](mcp-proxy.md)) so the system recognises the retry.
-- **The benchmark uses the real clock.** Timeouts and delays are real seconds on
-  your machine. A very busy machine can add timeouts nobody chose; the benchmark
-  warns when that happens.
 - **A wrong key is a wrong guarantee.** Too narrow a key blocks a real second
   write; too wide lets a reworded repeat through. See
   [Choosing a key](keys.md).

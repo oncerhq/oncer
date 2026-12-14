@@ -1,7 +1,7 @@
 [project]
 name = "oncer"
 dynamic = ["version"]
-description = "Reliable writes for AI agents that act on real systems."
+description = "A record of every write your AI agent makes, and whether it really landed."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"

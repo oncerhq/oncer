@@ -126,8 +126,8 @@ user.
 ## Benchmark
 
 With plain retries, 98% of faults after a save became duplicates (85 of 87).
-Checking first fixed those, but still duplicated 88% of the time when search
-lagged, and created 178–263 duplicates when five agents raced. Oncer created none.
+Checking first still duplicated 88% of the time when search lagged (14 of 16),
+and created 178–263 duplicates when five agents raced. Oncer created none.
 
 This is a simulated CRM with injected faults, 100 runs per scenario. Run it
 yourself with `uv run oncer bench`, or see the

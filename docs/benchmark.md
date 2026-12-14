@@ -20,9 +20,11 @@ believes happened.
 
 ## Results
 
-**On timeouts, lost replies and crashes, naive retries created 101 duplicates,
-check-then-retry 14 and Oncer 0. Counting repeated calls and races too: 601,
-192–277 and 0.** 8 scenarios × 100 runs, 20% of calls faulted. Naive retries also
+**With plain retries, 98% of faults after a save became duplicates (85 of 87).
+Checking first still duplicated 88% of the time when search lagged (14 of 16),
+and created 178–263 duplicates when five agents raced. Oncer created none.**
+In total, naive retries created 601 duplicates, check-then-retry 192–277 and
+Oncer 0. 8 scenarios × 100 runs, 20% of calls faulted. Naive retries also
 made 2 wrong reports; check-then-retry and Oncer made none, and Oncer flagged no
 outcome for a person.
 

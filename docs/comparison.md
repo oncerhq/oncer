@@ -1,8 +1,7 @@
 # How is this different from...?
 
 Oncer does one thing: it finds out whether an agent's write to another system
-actually happened, and tells the agent what really happened. Most of the tools
-below solve a neighbouring problem, and several work well alongside it.
+actually happened, and tells the agent. Most of the tools below solve a neighbouring problem, and several work well alongside it.
 
 **Idempotency keys.** Use them where the API has them (Stripe and many modern
 APIs do): the system recognises a repeat for you, and that's the strongest
@@ -25,7 +24,7 @@ handle the workflow.
 
 **Pre-execution guardrails.** These decide whether an action should happen at
 all: policy checks, approvals, limits. Oncer finds out whether an approved action
-did happen, and reports it honestly. Use both: the guardrail before, Oncer around
+did happen, and reports the result. Use both: the guardrail before, Oncer around
 the call.
 
 **Unique constraints.** These work inside your own database, where you control

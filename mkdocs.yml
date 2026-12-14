@@ -1,6 +1,6 @@
 site_name: oncer
 site_url: https://docs.oncer.dev/
-site_description: Reliable writes for AI agents that act on real systems.
+site_description: A record of every write your AI agent makes, and whether it really landed.
 repo_url: https://github.com/oncerhq/oncer
 repo_name: oncerhq/oncer
 edit_uri: ""
