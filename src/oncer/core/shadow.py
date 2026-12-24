@@ -15,7 +15,7 @@ from typing import Generic, TypeVar
 from oncer.core.clock import Clock
 from oncer.core.context import Context
 from oncer.core.errors import LeaseLostError, PayloadConflictError
-from oncer.core.failures import classify_error
+from oncer.core.failures import classify_error, describe_error
 from oncer.core.ids import derive_action_id
 from oncer.core.leases import LeaseHold, acquire
 from oncer.core.ledger import apply_trigger, new_intent, reconcile_payload
@@ -210,7 +210,7 @@ class _Recorder:
             return
         verdict = classify_error(error, self.spec.classify_error)
         known = sensitive_values(self.call.payload, self.spec.sensitive_fields)
-        message = redact_text(f"{type(error).__name__}: {error}", known)
+        message = redact_text(describe_error(error), known)
         if verdict == "ambiguous":
             await self._finding("would_mark_unknown")
         trigger = (

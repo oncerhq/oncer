@@ -21,6 +21,7 @@ from oncer.cli.commands import waiting_for_a_person
 from oncer.cli.stores import CliError
 from oncer.core.clock import SystemClock
 from oncer.core.context import Context
+from oncer.core.failures import describe_error
 from oncer.core.leases import acquire
 from oncer.core.ledger import apply_trigger
 from oncer.core.models import ActionPatch, ActionRow, EventType, NewEvent
@@ -210,7 +211,7 @@ def _result_data(result: ProbeResult, *, tagged: bool = True) -> dict[str, objec
 
 def _error_data(error: Exception, call: Call, spec: ActionSpec) -> dict[str, object]:
     known = sensitive_values(call.payload, spec.sensitive_fields)
-    message = redact_text(f"{type(error).__name__}: {error}", known)
+    message = redact_text(describe_error(error), known)
     return {
         "error_type": type(error).__name__,
         "message": message.value,

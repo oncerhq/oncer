@@ -2,7 +2,31 @@ import asyncio
 
 import pytest
 
-from oncer.core.failures import DefinitiveFailure, classify_error, classify_http_status
+from oncer.core.failures import (
+    DefinitiveFailure,
+    classify_error,
+    classify_http_status,
+    describe_error,
+)
+
+
+class ReadTimeout(Exception):
+    """Like httpx's: raised with an empty message."""
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (ReadTimeout(""), "ReadTimeout"),
+        (ReadTimeout(), "ReadTimeout"),
+        (ReadTimeout("  "), "ReadTimeout"),
+        (TimeoutError("slow"), "TimeoutError: slow"),
+    ],
+)
+def test_describe_error_drops_an_empty_message(
+    error: BaseException, expected: str
+) -> None:
+    assert describe_error(error) == expected
 
 
 def test_definitive_failure_is_definitive_even_with_a_classifier() -> None:

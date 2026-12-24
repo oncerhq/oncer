@@ -70,6 +70,27 @@ CASES: list[tuple[str, object, str]] = [
     ),
     (
         "attempt_errored",
+        {
+            "attempt": 1,
+            "error_type": "ReadTimeout",
+            "message": "ReadTimeout",
+            "classification": "ambiguous",
+        },
+        "Attempt 1 errored: ReadTimeout (outcome unclear)",
+    ),
+    (
+        # As older ledgers stored an error with an empty message.
+        "attempt_errored",
+        {
+            "attempt": 1,
+            "error_type": "ReadTimeout",
+            "message": "ReadTimeout: ",
+            "classification": "ambiguous",
+        },
+        "Attempt 1 errored: ReadTimeout (outcome unclear)",
+    ),
+    (
+        "attempt_errored",
         {"attempt": 1, "error_type": "ValueError", "classification": "definitive"},
         "Attempt 1 errored: ValueError (rejected)",
     ),
@@ -87,6 +108,11 @@ CASES: list[tuple[str, object, str]] = [
         "probe_run",
         {"error_type": "ConnectionError", "message": "ConnectionError: down"},
         "Probe raised an error: ConnectionError: down",
+    ),
+    (
+        "probe_run",
+        {"error_type": "ReadTimeout", "message": "ReadTimeout: "},
+        "Probe raised an error: ReadTimeout",
     ),
     (
         "lease_acquired",
