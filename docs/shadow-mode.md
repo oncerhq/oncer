@@ -17,6 +17,13 @@ a write that already succeeded, a race with another worker on the same action, a
 unclear outcome it would have marked `UNKNOWN`, a payload conflict. It never waits
 for the visibility delay inline, so it never slows the caller.
 
+`create_contact.run(...)` and `.run_sync(...)` work in shadow mode too. They make
+the same untouched call and return an `OncerResult` wrapping its value, with
+`status` `COMMITTED` and `result.shadow` set to `True`: the call went through
+as-is, and Oncer neither blocked a duplicate nor checked the outcome. If the
+function raises, the exception reaches the caller unchanged, as with a direct
+call.
+
 ## The report
 
 After a few days, or a week:
@@ -55,3 +62,7 @@ comfortably above the longest delay you see before you switch to enforce.
 
 Remove `mode="shadow"` (or `--shadow`). Keys, probes and the ledger stay the same,
 so what shadow mode recorded carries over.
+
+Code that calls `.run()` keeps working unchanged; `result.shadow` becomes `False`.
+One difference to plan for: in enforce mode `.run()` no longer raises the
+function's errors but returns them as a `FAILED` or `UNKNOWN` result.

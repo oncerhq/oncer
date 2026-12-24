@@ -42,4 +42,4 @@ class ActionBusyError(OncerError):
 
 
 class ShadowModeError(OncerError):
-    """An enforce-only call (`action.run()`) was made in shadow mode."""
+    """No longer raised: `action.run()` works in shadow mode. Kept so imports work."""
