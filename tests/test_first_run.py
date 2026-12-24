@@ -274,14 +274,84 @@ async def test_run_returns_a_typed_result(store: SqliteStore) -> None:
     assert (result.status, result.value) == (oncer.Status.COMMITTED, "c_1")
 
 
-async def test_run_refuses_shadow_mode(store: SqliteStore) -> None:
+async def test_run_in_shadow_mode_calls_through_and_flags_the_result(
+    store: SqliteStore,
+) -> None:
     crm = FlakyCrm(drop=False)
-    with pytest.raises(oncer.ShadowModeError, match="call the action directly"):
-        await guarded(crm, store, mode="shadow").run(ANA)
+    action = guarded(crm, store, mode="shadow")
+
+    first = await action.run(ANA)
+    second = await action.run(ANA)  # enforce would block this repeat
+
+    assert crm.records == [ANA.email, ANA.email]
+    assert (first.status, first.value, first.shadow) == (Status.COMMITTED, "c_1", True)
+    assert (second.value, second.attempts) == ("c_2", 1)
+    assert first.action_id == second.action_id
+    row = await store.get(first.action_id)
+    assert row.mode is Mode.SHADOW
+    findings = [
+        event.data
+        for event in await store.events(first.action_id)
+        if event.type is EventType.SHADOW_FINDING
+    ]
+    assert {"finding": "would_block_duplicate"} in findings
+
+
+async def test_run_in_shadow_mode_follows_the_configured_mode(
+    store: SqliteStore,
+) -> None:
     oncer.configure(mode="shadow")
-    with pytest.raises(oncer.ShadowModeError):
-        await guarded(crm, store).run(ANA)
-    assert crm.records == []
+    result = await guarded(FlakyCrm(drop=False), store).run(ANA)
+    assert result.shadow
+    oncer.configure()
+    assert not (await guarded(FlakyCrm(drop=False), store).run(ANA)).shadow
+
+
+async def test_run_in_shadow_mode_raises_what_the_function_raises(
+    store: SqliteStore,
+) -> None:
+    crm = FlakyCrm(drop=True)
+    with pytest.raises(TimeoutError, match="no response"):
+        await guarded(crm, store, mode="shadow").run(ANA)
+    assert crm.records == [ANA.email]
+
+
+async def test_run_in_shadow_mode_with_bad_keys_uses_the_placeholder_id(
+    store: SqliteStore,
+) -> None:
+    def broken_keys(contact: Contact) -> dict[str, object]:
+        raise ValueError("no email")
+
+    action = oncer.wrap(
+        FlakyCrm(drop=False).create,
+        type="crm.create_contact",
+        keys=broken_keys,
+        mode="shadow",
+        store=store,
+    )
+    result = await action.run(ANA)
+    assert result.action_id.startswith("unkeyed_")
+    assert (result.value, result.shadow) == ("c_1", True)
+
+
+def test_run_sync_in_shadow_mode_returns_a_flagged_result(tmp_path: Path) -> None:
+    oncer.configure(store=f"sqlite:///{tmp_path / 'ledger.db'}", mode="shadow")
+    crm = FlakyCrm(drop=False)
+    action = oncer.wrap(
+        crm.create, type="crm.create_contact", keys=lambda c: {"email": c.email}
+    )
+    result = action.run_sync(ANA)
+    assert (result.status, result.value, result.shadow) == (
+        Status.COMMITTED,
+        "c_1",
+        True,
+    )
+    # oncer.sync.wrap stays a direct call: shadow mode returns the raw value.
+    plain = oncer.sync.wrap(
+        crm.create, type="crm.create_contact", keys=lambda c: {"email": c.email}
+    )
+    assert plain(ANA) == "c_2"
+    oncer.sync.close()
 
 
 async def test_resolve_can_record_which_record_it_was(store: SqliteStore) -> None:

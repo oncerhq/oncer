@@ -89,6 +89,26 @@ async def test_raises_the_exact_exception_and_marks_unknown(store: SqliteStore) 
     assert await findings(store) == ["would_mark_unknown"]
 
 
+class ReadTimeout(Exception):
+    """Like httpx's: raised with an empty message."""
+
+
+async def test_an_error_with_an_empty_message_is_stored_as_its_type(
+    store: SqliteStore,
+) -> None:
+    with pytest.raises(ReadTimeout):
+        await shadow(Counter(ReadTimeout("")), store)("a@b.c")
+
+    (row,) = await store.list(ListFilter())
+    assert row.last_error == "ReadTimeout"
+    [errored] = [
+        e
+        for e in await store.events(row.action_id)
+        if e.type is EventType.ATTEMPT_ERRORED
+    ]
+    assert errored.data["message"] == "ReadTimeout"
+
+
 async def test_definitive_failure_marks_failed_and_still_raises(
     store: SqliteStore,
 ) -> None:

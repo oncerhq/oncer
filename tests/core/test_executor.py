@@ -17,6 +17,7 @@ from oncer.core.redact import REDACTED
 from oncer.core.results import AgentMessages, OncerResult, ProbeResult
 from oncer.core.spec import ActionSpec
 from oncer.core.status import Status, Trigger
+from oncer.core.timeline import describe_event
 from oncer.store import SqliteStore
 
 PHONE = "+5511999990000"
@@ -199,6 +200,28 @@ async def test_definitive_failure_marks_failed_with_redacted_error(
     assert REDACTED in row.last_error
     events = await store.events(result.action_id)
     assert PHONE not in str([event.data for event in events])
+
+
+class ReadTimeout(Exception):
+    """Like httpx's: raised with an empty message."""
+
+
+async def test_an_error_with_an_empty_message_is_stored_as_its_type(
+    store: SqliteStore, clock: FakeClock
+) -> None:
+    result = await run(store, clock, Recorder(ReadTimeout("")))
+
+    row = await store.get(result.action_id)
+    assert row.last_error == "ReadTimeout"
+    [errored] = [
+        e
+        for e in await store.events(result.action_id)
+        if e.type is EventType.ATTEMPT_ERRORED
+    ]
+    assert errored.data["message"] == "ReadTimeout"
+    assert describe_event("attempt_errored", errored.data) == (
+        "Attempt errored: ReadTimeout (outcome unclear)"
+    )
 
 
 async def test_classifier_can_mark_an_error_definitive(

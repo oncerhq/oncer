@@ -55,7 +55,8 @@ def wrap(
 
     @functools.wraps(function)
     def call(*args: object, **kwargs: object) -> "R | OncerResult[R]":
-        return guarded.run_sync(*args, **kwargs)
+        # A direct call: in shadow mode, exactly what the function returns.
+        return run_blocking(guarded(*args, **kwargs))
 
     return call
 

@@ -90,6 +90,10 @@ class OncerResult(BaseModel, Generic[T]):
     needs_human: bool = False
     """True when Oncer can't settle an UNKNOWN by itself (no probe, or the probe was
     ambiguous): a person must check and resolve it with `oncer.resolve()`."""
+    shadow: bool = False
+    """True when the action ran in shadow mode: the call went through as-is and
+    Oncer only recorded it, so the status is the call's own outcome, not one Oncer
+    enforced (no duplicate was blocked, no outcome checked)."""
     sensitive_fields: tuple[str, ...] = Field(default=(), exclude=True, repr=False)
 
     @field_serializer("value")

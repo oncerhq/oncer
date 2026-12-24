@@ -22,6 +22,16 @@ class DefinitiveFailure(OncerError):
     """
 
 
+def describe_error(error: BaseException) -> str:
+    """ "Type: message", or just "Type" when the message is empty (e.g. httpx timeouts).
+
+    Not redacted: pass the text through `redact_text()` before storing it.
+    """
+    name = type(error).__name__
+    message = str(error).strip()
+    return f"{name}: {message}" if message else name
+
+
 def classify_error(
     error: BaseException, classifier: ErrorClassifier | None = None
 ) -> ErrorClass:

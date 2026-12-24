@@ -12,14 +12,13 @@ from typing_extensions import Unpack
 from oncer.config import current_messages, current_mode, current_store
 from oncer.core.clock import SystemClock
 from oncer.core.context import Context
-from oncer.core.errors import ShadowModeError
 from oncer.core.executor import Executor
 from oncer.core.failures import ErrorClassifier
 from oncer.core.ids import TimeBucket
 from oncer.core.models import Mode
 from oncer.core.payload import Call, bind_call, call_signature, takes_context
 from oncer.core.results import OncerResult
-from oncer.core.shadow import run_shadow
+from oncer.core.shadow import run_shadow, run_shadow_outcome
 from oncer.core.spec import (
     ActionSpec,
     BucketFunction,
@@ -29,6 +28,7 @@ from oncer.core.spec import (
     ProbeFunction,
     Reversibility,
 )
+from oncer.core.status import Status
 from oncer.store.base import LedgerStore
 from oncer.sync import run_blocking
 
@@ -39,7 +39,8 @@ class Action(Generic[R]):
     """A function wrapped by Oncer. Call it (await it) like the original.
 
     Enforce mode returns an OncerResult; shadow mode returns exactly what the
-    function returns, or raises what it raises.
+    function returns, or raises what it raises. `.run()` returns an OncerResult
+    in both modes.
     """
 
     # Copied from the wrapped function by functools.update_wrapper.
@@ -81,20 +82,18 @@ class Action(Generic[R]):
         return await self._enforce(call)
 
     async def run(self, *args: object, **kwargs: object) -> OncerResult[R]:
-        """Run in enforce mode and return the OncerResult, typed without narrowing.
+        """Run the action and return the OncerResult, typed without narrowing.
 
-        Raises ShadowModeError in shadow mode, which never returns an OncerResult
-        (it returns what the function returns): call the action directly there.
+        In shadow mode the function is called exactly as a direct call would call
+        it: a COMMITTED result with `shadow=True` wraps its return value, and an
+        exception it raises reaches the caller unchanged.
 
         Example:
             result = await create_contact.run(contact)  # OncerResult[dict]
         """
         call = bind_call(self._signature, args, kwargs)
         if self._mode_now() is Mode.SHADOW:
-            raise ShadowModeError(
-                f"{self._spec.action_type} is in shadow mode, which returns the"
-                " function's own result: call the action directly, not .run()"
-            )
+            return await self._shadow(call)
         return await self._enforce(call)
 
     def _mode_now(self) -> Mode:
@@ -111,9 +110,30 @@ class Action(Generic[R]):
         )
         return await executor.run()
 
-    def run_sync(self, *args: object, **kwargs: object) -> R | OncerResult[R]:
-        """Run from plain (non-async) code."""
-        return run_blocking(self(*args, **kwargs))
+    async def _shadow(self, call: Call) -> OncerResult[R]:
+        outcome = await run_shadow_outcome(
+            store_factory=self._get_store,
+            clock=SystemClock(),
+            spec=self._spec,
+            call=call,
+            invoke=lambda ctx: self._invoke(call, ctx),
+        )
+        evidence = outcome.success.evidence
+        return OncerResult[R](
+            action_id=outcome.action_id,
+            status=Status.COMMITTED,
+            value=outcome.value,
+            external_ref=outcome.success.external_ref,
+            evidence=None if evidence is None else evidence.value,
+            agent_message=current_messages().committed,
+            attempts=1,  # shadow mode calls the function once, never retrying
+            shadow=True,
+            sensitive_fields=self._spec.sensitive_fields,
+        )
+
+    def run_sync(self, *args: object, **kwargs: object) -> OncerResult[R]:
+        """`.run()` from plain (non-async) code."""
+        return run_blocking(self.run(*args, **kwargs))
 
     async def _get_store(self) -> LedgerStore:
         return self._store or await current_store()

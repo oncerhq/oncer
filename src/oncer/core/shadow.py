@@ -10,12 +10,12 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TypeVar
+from typing import Generic, TypeVar
 
 from oncer.core.clock import Clock
 from oncer.core.context import Context
 from oncer.core.errors import LeaseLostError, PayloadConflictError
-from oncer.core.failures import classify_error
+from oncer.core.failures import classify_error, describe_error
 from oncer.core.ids import derive_action_id
 from oncer.core.leases import LeaseHold, acquire
 from oncer.core.ledger import apply_trigger, new_intent, reconcile_payload
@@ -195,11 +195,9 @@ class _Recorder:
         except Exception as error:
             _log("starting the attempt", error, self.action_id)
 
-    async def after_success(self, value: object) -> None:
+    async def after_success(self, success: SuccessRecord) -> None:
         if not self.attempted:
             return
-        # Only reads `value`: the caller gets it unchanged whatever happens here.
-        success = read_success(self.spec, value)
         await self._finish(
             Trigger.RESPONSE_SUCCEEDED,
             EventType.ATTEMPT_SUCCEEDED,
@@ -212,7 +210,7 @@ class _Recorder:
             return
         verdict = classify_error(error, self.spec.classify_error)
         known = sensitive_values(self.call.payload, self.spec.sensitive_fields)
-        message = redact_text(f"{type(error).__name__}: {error}", known)
+        message = redact_text(describe_error(error), known)
         if verdict == "ambiguous":
             await self._finding("would_mark_unknown")
         trigger = (
@@ -325,6 +323,16 @@ class _Recorder:
             _log("writing an event", error, action_id)
 
 
+@dataclass(frozen=True)
+class ShadowOutcome(Generic[T]):
+    """A shadow call that returned: its value, and what Oncer read from it."""
+
+    value: T
+    action_id: str
+    """The derived action ID, or the call's placeholder ID if the keys were invalid."""
+    success: SuccessRecord
+
+
 async def run_shadow(
     *,
     store_factory: StoreFactory,
@@ -334,6 +342,21 @@ async def run_shadow(
     invoke: InvokeFunction[T],
 ) -> T:
     """Call `invoke` one time and return its result (or raise its exception)."""
+    outcome = await run_shadow_outcome(
+        store_factory=store_factory, clock=clock, spec=spec, call=call, invoke=invoke
+    )
+    return outcome.value
+
+
+async def run_shadow_outcome(
+    *,
+    store_factory: StoreFactory,
+    clock: Clock,
+    spec: ActionSpec,
+    call: Call,
+    invoke: InvokeFunction[T],
+) -> ShadowOutcome[T]:
+    """Like `run_shadow`, but also return the action ID and the success record."""
     recorder = _Recorder(clock=clock, spec=spec, call=call)
     await recorder.prepare(store_factory)
     ctx = recorder.context() or recorder.placeholder_context()
@@ -343,8 +366,10 @@ async def run_shadow(
         except BaseException as error:
             await recorder.after_error(error)
             raise
-        await recorder.after_success(value)
-        return value
+        # Only reads `value`: the caller gets it unchanged whatever happens here.
+        success = read_success(spec, value)
+        await recorder.after_success(success)
+        return ShadowOutcome(value, ctx.action_id, success)
     finally:
         await recorder.release()
 

@@ -57,8 +57,15 @@ def _status(data: Mapping[str, object]) -> str:
     return f"Status {data.get('from')} -> {data.get('to')}{reason}"
 
 
+def _error_message(data: Mapping[str, object]) -> str:
+    error_type = str(data.get("error_type"))
+    message = str(data.get("message") or error_type)
+    # Older ledgers stored "ReadTimeout: " for an error with an empty message.
+    return error_type if message.rstrip() == f"{error_type}:" else message
+
+
 def _attempt_errored(data: Mapping[str, object]) -> str:
-    message = data.get("message", data.get("error_type"))
+    message = _error_message(data)
     kind = _CLASSIFICATIONS.get(str(data.get("classification")))
     suffix = f" ({kind})" if kind else ""
     return f"{_attempt(data)} errored: {message}{suffix}"
@@ -67,8 +74,7 @@ def _attempt_errored(data: Mapping[str, object]) -> str:
 def _probe(data: Mapping[str, object], label: str) -> str:
     source = " [shadow-report]" if data.get("source") == "shadow-report" else ""
     if "error_type" in data:
-        message = data.get("message", data["error_type"])
-        return f"{label} raised an error: {message}{source}"
+        return f"{label} raised an error: {_error_message(data)}{source}"
     kind = data.get("kind")
     outcome = {
         "found": "found the record",

@@ -9,7 +9,7 @@ from typing import Generic, TypeVar
 from oncer.core.clock import Clock
 from oncer.core.context import Context
 from oncer.core.errors import LeaseLostError, StatusConflictError
-from oncer.core.failures import classify_error
+from oncer.core.failures import classify_error, describe_error
 from oncer.core.leases import acquire
 from oncer.core.ledger import apply_trigger, new_intent, reconcile_payload
 from oncer.core.models import ActionPatch, ActionRow, EventType, Mode, NewEvent
@@ -353,7 +353,7 @@ class Executor(Generic[T]):
 
     def _redacted_error(self, error: BaseException) -> RedactedText:
         known = sensitive_values(self.call.payload, self.spec.sensitive_fields)
-        return redact_text(f"{type(error).__name__}: {error}", known)
+        return redact_text(describe_error(error), known)
 
 
 def _log_probe_error(row: ActionRow, error: BaseException) -> None:
